@@ -611,21 +611,51 @@ def flush_events():
     _event_writer._flush()
 
 
+# Event types that must appear in the UI immediately (flush + short cache).
+_IMMEDIATE_EVENT_TYPES = {
+    "access_granted",
+    "access_denied",
+    "unknown_face",
+    "door_locked",
+    "door_unlocked",
+    "emergency_lock",
+    "emergency_unlock",
+    "admin_login",
+    "admin_login_failed",
+    "face_enrolled",
+    "anomaly_alert",
+}
+
+
+def _event_sort_key(event: EventModel):
+    """Prefer real write time so sim-clock stamps don't bury new actions."""
+    ts = event.recorded_at or event.timestamp
+    if ts is None:
+        return datetime.min
+    if ts.tzinfo is not None:
+        return ts.replace(tzinfo=None)
+    return ts
+
+
 class EventRepository:
     COLLECTION = "events"
     _CACHE_PREFIX = "events"
 
     @staticmethod
-    def create(data: EventCreate) -> EventModel:
+    def create(data: EventCreate, *, flush: Optional[bool] = None) -> EventModel:
         event = EventModel(
             type=data.type.value,
             user_id=data.user_id,
             camera_id=data.camera_id,
             details=data.details,
             timestamp=_now(),
+            recorded_at=datetime.now(),
             severity=data.severity.value,
         )
         _event_writer.enqueue(event)
+        should_flush = flush if flush is not None else (event.type in _IMMEDIATE_EVENT_TYPES)
+        if should_flush:
+            _event_writer._flush()
         return event
 
     @staticmethod
@@ -647,14 +677,12 @@ class EventRepository:
             return cached
 
         db = get_firestore()
-        
-        # Check if we have any equality filters.
-        # If we do, we apply them in Firestore but avoid sorting/ordering on timestamp in Firestore
-        # because that would require composite indexes. Instead, we sort in Python.
-        has_equality_filters = any([event_type, severity, camera_id, user_id])
-        
+
+        # Avoid Firestore order_by("timestamp"): sim-clock events use demo times and
+        # would sort below newer real-time events, so they never appear in the top N.
+        # Fetch a window and sort in Python by recorded_at (real write time).
         ref = db.collection(EventRepository.COLLECTION)
-        
+
         if event_type:
             ref = ref.where(filter=FieldFilter("type", "==", event_type))
         if severity:
@@ -663,19 +691,8 @@ class EventRepository:
             ref = ref.where(filter=FieldFilter("camera_id", "==", camera_id))
         if user_id:
             ref = ref.where(filter=FieldFilter("user_id", "==", user_id))
-            
-        if not has_equality_filters:
-            # If no equality filters are present, we can safely sort by timestamp and limit in Firestore
-            # using default single-field indexes without needing composite indexes.
-            # If there's a date range filter (from_time/to_time), we retrieve up to 2000 so we can filter in-memory.
-            # Otherwise, we limit exactly to what's requested (offset + limit) to minimize read operations.
-            has_range_filters = any([from_time, to_time])
-            query_limit = 2000 if has_range_filters else (offset + limit)
-            ref = ref.order_by("timestamp", direction="DESCENDING").limit(query_limit)
-        else:
-            # With equality filters, retrieve up to 2000 matching documents.
-            # We will sort and filter them by timestamp in Python.
-            ref = ref.limit(2000)
+
+        ref = ref.limit(2000)
 
         docs = ref.stream()
 
@@ -685,22 +702,20 @@ class EventRepository:
 
             ts = data_dict.get("timestamp")
             if ts:
-                if ts.tzinfo is None and (from_time or to_time):
+                if getattr(ts, "tzinfo", None) is None and (from_time or to_time):
                     ts = ts.replace(tzinfo=timezone.utc)
                 if from_time:
-                    f_time = from_time if from_time.tzinfo is not None else from_time.replace(tzinfo=ts.tzinfo)
+                    f_time = from_time if from_time.tzinfo is not None else from_time.replace(tzinfo=getattr(ts, "tzinfo", None))
                     if ts < f_time:
                         continue
                 if to_time:
-                    t_time = to_time if to_time.tzinfo is not None else to_time.replace(tzinfo=ts.tzinfo)
+                    t_time = to_time if to_time.tzinfo is not None else to_time.replace(tzinfo=getattr(ts, "tzinfo", None))
                     if ts > t_time:
                         continue
 
             results.append(EventModel(id=doc.id, **data_dict))
 
-        # If we had equality filters, they weren't ordered in Firestore, so sort them in Python
-        if has_equality_filters:
-            results.sort(key=lambda x: x.timestamp or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+        results.sort(key=_event_sort_key, reverse=True)
 
         paginated_result = results[offset : offset + limit]
         cache.set(cache_key, paginated_result, CACHE_TTL["events_query"])
@@ -711,16 +726,10 @@ class EventRepository:
         """Write multiple events via the batched writer."""
         count = 0
         for data in events:
-            event = EventModel(
-                type=data.type.value,
-                user_id=data.user_id,
-                camera_id=data.camera_id,
-                details=data.details,
-                timestamp=_now(),
-                severity=data.severity.value,
-            )
-            _event_writer.enqueue(event)
+            EventRepository.create(data, flush=False)
             count += 1
+        if count:
+            flush_events()
         return count
 
 

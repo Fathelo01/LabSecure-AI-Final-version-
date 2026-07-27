@@ -308,6 +308,9 @@ class EventModel(BaseModel):
     camera_id: str = ""
     details: dict = {}
     timestamp: Optional[datetime] = None
+    # Real write time — keeps new access events at the top even when sim-clock
+    # stamps use a demo hour/date.
+    recorded_at: Optional[datetime] = None
     severity: str = "info"
 
     def to_firestore(self) -> dict:

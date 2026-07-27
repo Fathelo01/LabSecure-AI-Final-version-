@@ -138,7 +138,7 @@ export default function EventsPage() {
 
     useEffect(() => {
         if (autoRefresh) {
-            intervalRef.current = setInterval(load, 15000);
+            intervalRef.current = setInterval(load, 2000);
         }
         return () => clearInterval(intervalRef.current);
     }, [autoRefresh, filters]);
