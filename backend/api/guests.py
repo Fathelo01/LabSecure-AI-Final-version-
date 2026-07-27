@@ -86,24 +86,6 @@ async def enroll_guest_face(guest_id: str, photo: UploadFile = File(...)):
     if frame is None:
         raise HTTPException(status_code=400, detail="Could not decode image — ensure it is a valid JPEG/PNG.")
 
-    # Calculate image brightness
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    mean_brightness = gray.mean()
-    if mean_brightness < 40:
-        raise HTTPException(status_code=422, detail="Face photo is too dark. Please provide a well-lit photo.")
-    if mean_brightness > 220:
-        raise HTTPException(status_code=422, detail="Face photo is overexposed. Please reduce bright lighting.")
-
-    # Calculate image sharpness (Laplacian variance).
-    # Threshold 50: typical laptop webcams produce ~80 on a normal in-focus
-    # frame, so the original threshold of 100 rejected every capture.
-    sharpness = cv2.Laplacian(gray, cv2.CV_64F).var()
-    if sharpness < 50:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Face photo is too blurry (sharpness {sharpness:.0f}, need 50+). Please take a clearer picture.",
-        )
-
     pipeline = dependencies.vision_pipeline
     if pipeline is None:
         raise HTTPException(status_code=503, detail="Vision pipeline is not running.")
@@ -119,6 +101,27 @@ async def enroll_guest_face(guest_id: str, photo: UploadFile = File(...)):
         raise HTTPException(status_code=422, detail="No face detected. Please use a clear, well-lit frontal photo.")
     if len(faces) > 1:
         raise HTTPException(status_code=422, detail=f"{len(faces)} faces detected. Please capture only one face.")
+
+    # Quality on face crop only (full-frame Laplacian fails on smooth walls).
+    face_crop = pipeline.face_engine.get_face_crop(frame, faces[0]["bbox"], padding=10)
+    if face_crop is None or face_crop.size == 0:
+        raise HTTPException(status_code=422, detail="Could not crop face region. Please center your face and try again.")
+    gray = cv2.cvtColor(face_crop, cv2.COLOR_BGR2GRAY)
+    mean_brightness = float(gray.mean())
+    if mean_brightness < 35:
+        raise HTTPException(status_code=422, detail="Face photo is too dark. Please provide a well-lit photo.")
+    if mean_brightness > 230:
+        raise HTTPException(status_code=422, detail="Face photo is overexposed. Please reduce bright lighting.")
+    sharpness = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    if sharpness < 20:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Face photo is too blurry (sharpness {sharpness:.0f}, need 20+). Please take a clearer picture.",
+        )
+    log.info(
+        f"Guest enrollment quality for {guest_id}: brightness={mean_brightness:.1f}, "
+        f"sharpness={sharpness:.1f}, face_crop={face_crop.shape}"
+    )
 
     embedding: np.ndarray = faces[0]["embedding"]
     if embedding is None:
@@ -146,6 +149,17 @@ async def enroll_guest_face(guest_id: str, photo: UploadFile = File(...)):
             blob.upload_from_string(image_bytes, content_type=photo.content_type or "image/jpeg")
     except Exception as upload_err:
         log.warning(f"Photo upload to Firebase Storage failed for guest {guest_id}: {upload_err}")
+
+    EventRepository.create(EventCreate(
+        type=EventType.FACE_ENROLLED,
+        details={
+            "guest_id": guest_id,
+            "name": guest.name,
+            "embedding_dim": len(desc_list),
+            "subject": "guest",
+        },
+        severity=EventSeverity.INFO,
+    ))
 
     return {
         "status": "enrolled",

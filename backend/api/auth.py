@@ -102,9 +102,19 @@ async def login(credentials: AdminLogin):
             ),
         )
     if not admin or not AdminRepository.verify_password(credentials.password, admin.password_hash):
+        EventRepository.create(EventCreate(
+            type=EventType.ADMIN_LOGIN_FAILED,
+            details={"username": credentials.username},
+            severity=EventSeverity.WARNING,
+        ))
         raise HTTPException(status_code=401, detail="Incorrect username or password")
-    
+
     access_token = create_access_token(data={"sub": admin.username, "role": admin.role})
+    EventRepository.create(EventCreate(
+        type=EventType.ADMIN_LOGIN,
+        details={"username": admin.username, "role": admin.role},
+        severity=EventSeverity.INFO,
+    ))
     return {"access_token": access_token, "token_type": "bearer", "role": admin.role}
 
 

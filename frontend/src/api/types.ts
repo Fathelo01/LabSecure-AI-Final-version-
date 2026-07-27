@@ -8,11 +8,15 @@ export type EventType =
     | 'emergency_unlock' | 'guest_registered' | 'guest_expired'
     | 'guest_revoked' | 'anomaly_alert' | 'user_created'
     | 'user_updated' | 'user_deleted'
-    | 'camera_added' | 'camera_deleted'
+    | 'camera_added' | 'camera_updated' | 'camera_deleted'
     | 'permission_granted' | 'permission_updated' | 'permission_revoked'
     | 'schedule_created' | 'schedule_updated' | 'schedule_deleted'
     | 'room_created' | 'room_updated' | 'room_deleted'
-    | 'admin_created' | 'admin_deleted';
+    | 'admin_created' | 'admin_deleted'
+    | 'admin_login' | 'admin_login_failed'
+    | 'face_enrolled'
+    | 'door_locked' | 'door_unlocked'
+    | 'sim_clock_set' | 'sim_clock_reset';
 
 export type EventSeverity = 'info' | 'warning' | 'critical';
 

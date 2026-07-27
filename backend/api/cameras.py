@@ -353,6 +353,16 @@ def update_camera(camera_id: str, data: dict):
                         )
                         _pipeline.add_camera(camera_stream)
 
+    EventRepository.create(EventCreate(
+        type=EventType.CAMERA_UPDATED,
+        details={
+            "camera_id": camera_id,
+            "name": updated.name,
+            "changes": {k: data[k] for k in data.keys()},
+        },
+        severity=EventSeverity.INFO,
+    ))
+
     return updated
 
 

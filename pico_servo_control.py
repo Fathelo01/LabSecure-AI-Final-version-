@@ -20,7 +20,7 @@ from machine import Pin, PWM
 # ── Configuration ──────────────────────────────────────────
 WIFI_SSID = "David H."
 WIFI_PASSWORD = "henriquez"
-BACKEND_URL = "http://172.20.10.3:8000"
+BACKEND_URL = "http://172.20.10.2:8000"
 
 SERVO_PIN = 15  # GP15
 

@@ -12,6 +12,10 @@ const tdStyle: React.CSSProperties = {
 
 export function fmtTime(iso: string) {
     try {
+        // Prefer wall-clock from the ISO string so sim-clock stamps (naive or UTC)
+        // display the hour that was actually recorded, not a TZ-shifted local time.
+        const m = iso.match(/T(\d{2}):(\d{2})(?::(\d{2}))?/);
+        if (m) return `${m[1]}:${m[2]}:${m[3] || '00'}`;
         return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     } catch {
         return iso;

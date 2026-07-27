@@ -36,6 +36,7 @@ class EventType(str, Enum):
     USER_UPDATED = "user_updated"
     USER_DELETED = "user_deleted"
     CAMERA_ADDED = "camera_added"
+    CAMERA_UPDATED = "camera_updated"
     CAMERA_DELETED = "camera_deleted"
     PERMISSION_GRANTED = "permission_granted"
     PERMISSION_UPDATED = "permission_updated"
@@ -48,6 +49,13 @@ class EventType(str, Enum):
     ROOM_DELETED = "room_deleted"
     ADMIN_CREATED = "admin_created"
     ADMIN_DELETED = "admin_deleted"
+    ADMIN_LOGIN = "admin_login"
+    ADMIN_LOGIN_FAILED = "admin_login_failed"
+    FACE_ENROLLED = "face_enrolled"
+    DOOR_LOCKED = "door_locked"
+    DOOR_UNLOCKED = "door_unlocked"
+    SIM_CLOCK_SET = "sim_clock_set"
+    SIM_CLOCK_RESET = "sim_clock_reset"
 
 
 class EventSeverity(str, Enum):

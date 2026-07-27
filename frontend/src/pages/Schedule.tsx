@@ -825,7 +825,11 @@ function LiveSessionPanel({ schedule }: { schedule: Schedule }) {
 const lsThStyle: React.CSSProperties = { padding: '6px 8px', textAlign: 'left', color: 'var(--text-tertiary)', fontWeight: 600 };
 const lsTdStyle: React.CSSProperties = { padding: '6px 8px', color: 'var(--text-main)' };
 function lsFmtTime(iso: string) {
-    try { return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+    try {
+        const m = iso.match(/T(\d{2}):(\d{2})/);
+        if (m) return `${m[1]}:${m[2]}`;
+        return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
     catch { return iso; }
 }
 
