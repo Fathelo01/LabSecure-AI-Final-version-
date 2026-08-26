@@ -10,10 +10,10 @@ __pycache__/
 *.pyo
 *.pyd
 .pytest_cache/
-server_debug.log
-engine_stderr.log
-ngrok.log
+*.log
+*.exe
 debug_output.txt
+.env
 
 # Node.js dependencies and builds
 node_modules/

@@ -20,6 +20,15 @@ class UserRole(str, Enum):
     ADMIN = "admin"
 
 
+def normalize_role(role: Optional[str | UserRole]) -> str:
+    """Normalize a UserRole enum, string, or None into a clean lowercase string."""
+    if role is None:
+        return ""
+    if hasattr(role, "value"):
+        return str(role.value).lower().strip()
+    return str(role).lower().strip()
+
+
 class EventType(str, Enum):
     ACCESS_GRANTED = "access_granted"
     ACCESS_DENIED = "access_denied"

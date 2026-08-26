@@ -8,7 +8,10 @@ import re
 import yaml
 from pathlib import Path
 from typing import Any
+from dotenv import load_dotenv
 
+# Load environment variables from .env if present
+load_dotenv()
 
 _CONFIG_CACHE: dict | None = None
 _CONFIG_PATH = Path(__file__).parent.parent / "config.yaml"
