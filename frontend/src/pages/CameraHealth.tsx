@@ -13,11 +13,34 @@ export default function CameraHealthPage() {
     const [rooms, setRooms] = useState<Room[]>([]);
     const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
     const [showAddModal, setShowAddModal] = useState(false);
+    const [showNvrModal, setShowNvrModal] = useState(false);
     const [editCam, setEditCam] = useState<CameraConfig | null>(null);
     const [detailCam, setDetailCam] = useState<CameraConfig | null>(null);
     const [menuOpen, setMenuOpen] = useState<string | null>(null);
     const [editForm, setEditForm] = useState({ name: '', ip: '', room_id: '' });
     const [newCam, setNewCam] = useState({ name: '', type: 'webcam' as 'ip' | 'webcam', ip: '', room_id: '' });
+
+    // NVR Scan State
+    const [nvrForm, setNvrForm] = useState({
+        host: '',
+        port: 554,
+        username: 'admin',
+        password: '',
+        brand: 'hikvision',
+        channels: 4,
+        subtype: 0,
+    });
+    const [nvrScanning, setNvrScanning] = useState(false);
+    const [nvrChannels, setNvrChannels] = useState<{
+        channel_number: number;
+        name: string;
+        rtsp_url: string;
+        display_url: string;
+        is_online: boolean;
+        selected: boolean;
+        room_id: string;
+    }[]>([]);
+    const [nvrImporting, setNvrImporting] = useState(false);
 
     const load = () => {
         camerasApi.health().then(h => { setHealth(h); setLastRefresh(new Date()); }).catch(() => { });
@@ -92,6 +115,55 @@ export default function CameraHealthPage() {
         toast.success('Camera updated');
     };
 
+    const handleProbeNvr = async () => {
+        if (!nvrForm.host.trim()) {
+            toast.error('Please enter the NVR IP / Hostname');
+            return;
+        }
+        setNvrScanning(true);
+        try {
+            const res = await camerasApi.nvrProbe(nvrForm);
+            setNvrChannels(res.channels.map(c => ({
+                ...c,
+                selected: true,
+                room_id: '',
+            })));
+            toast.success(`Scanned ${res.total_scanned} channels (${res.online_count} online)`);
+        } catch (err: any) {
+            toast.error(err?.response?.data?.detail || 'Failed to scan NVR channels');
+        } finally {
+            setNvrScanning(false);
+        }
+    };
+
+    const handleImportNvr = async () => {
+        const toImport = nvrChannels.filter(c => c.selected);
+        if (toImport.length === 0) {
+            toast.error('Please select at least one channel to import');
+            return;
+        }
+        setNvrImporting(true);
+        try {
+            await camerasApi.nvrImport({
+                channels: toImport.map(c => ({
+                    channel_number: c.channel_number,
+                    name: c.name,
+                    rtsp_url: c.rtsp_url,
+                    room_id: c.room_id || undefined,
+                    enabled: true,
+                })),
+            });
+            setShowNvrModal(false);
+            setNvrChannels([]);
+            load();
+            toast.success(`Imported ${toImport.length} NVR camera channels`);
+        } catch (err: any) {
+            toast.error(err?.response?.data?.detail || 'Failed to import NVR channels');
+        } finally {
+            setNvrImporting(false);
+        }
+    };
+
     return (
         <div>
             {/* Header */}
@@ -106,6 +178,9 @@ export default function CameraHealthPage() {
                 <div className="flex gap-2">
                     <button className="btn btn-secondary btn-sm" onClick={load}>
                         <RefreshCw size={14} /> Refresh
+                    </button>
+                    <button className="btn btn-secondary btn-sm" onClick={() => setShowNvrModal(true)}>
+                        <Server size={14} /> Connect NVR / DVR
                     </button>
                     <button className="btn btn-primary btn-sm" onClick={() => setShowAddModal(true)}>
                         <Plus size={14} /> Add Camera
@@ -417,6 +492,148 @@ export default function CameraHealthPage() {
                             <button className="btn btn-primary" onClick={handleEditCamera}
                                 disabled={!editForm.name.trim()}>
                                 Save Changes
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Connect NVR / DVR Modal */}
+            {showNvrModal && (
+                <div className="modal-overlay" onClick={() => setShowNvrModal(false)}>
+                    <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 720 }}>
+                        <div className="modal-header">
+                            <div className="flex items-center gap-2">
+                                <Server size={20} style={{ color: 'var(--text-accent)' }} />
+                                <h2 className="modal-title">Connect NVR / DVR System</h2>
+                            </div>
+                            <button className="btn btn-ghost" onClick={() => setShowNvrModal(false)}><X size={18} /></button>
+                        </div>
+                        <div className="modal-body" style={{ maxHeight: '70vh', overflowY: 'auto' }}>
+                            <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 16 }}>
+                                Scan and batch-import channels directly from your Network Video Recorder (Hikvision, Dahua, Uniview, Axis, Reolink, etc.).
+                            </div>
+
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginBottom: 16 }}>
+                                <div className="form-group">
+                                    <label className="form-label">NVR Manufacturer Preset</label>
+                                    <select className="form-select" value={nvrForm.brand}
+                                        onChange={e => setNvrForm({ ...nvrForm, brand: e.target.value })}>
+                                        <option value="hikvision">Hikvision (DS-7600 / DS-7700 / iDS)</option>
+                                        <option value="dahua">Dahua (NVR4xxx / NVR5xxx)</option>
+                                        <option value="amcrest">Amcrest (NV Series)</option>
+                                        <option value="uniview">Uniview / UNV (NVR301 / NVR302)</option>
+                                        <option value="reolink">Reolink (RLN8 / RLN16 / RLN36)</option>
+                                        <option value="axis">Axis Communications</option>
+                                        <option value="hanwha">Hanwha / Wisenet (Samsung)</option>
+                                        <option value="generic">Generic ONVIF / RTSP NVR</option>
+                                    </select>
+                                </div>
+                                <div className="form-group">
+                                    <label className="form-label">NVR Host / IP Address</label>
+                                    <input className="form-input" value={nvrForm.host}
+                                        onChange={e => setNvrForm({ ...nvrForm, host: e.target.value })}
+                                        placeholder="e.g. 192.168.1.100" />
+                                </div>
+                            </div>
+
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 12, marginBottom: 16 }}>
+                                <div className="form-group">
+                                    <label className="form-label">RTSP Port</label>
+                                    <input className="form-input" type="number" value={nvrForm.port}
+                                        onChange={e => setNvrForm({ ...nvrForm, port: parseInt(e.target.value) || 554 })} />
+                                </div>
+                                <div className="form-group">
+                                    <label className="form-label">NVR Username</label>
+                                    <input className="form-input" value={nvrForm.username}
+                                        onChange={e => setNvrForm({ ...nvrForm, username: e.target.value })}
+                                        placeholder="admin" />
+                                </div>
+                                <div className="form-group">
+                                    <label className="form-label">NVR Password</label>
+                                    <input className="form-input" type="password" value={nvrForm.password}
+                                        onChange={e => setNvrForm({ ...nvrForm, password: e.target.value })}
+                                        placeholder="••••••••" />
+                                </div>
+                                <div className="form-group">
+                                    <label className="form-label">Channels to Scan</label>
+                                    <select className="form-select" value={nvrForm.channels}
+                                        onChange={e => setNvrForm({ ...nvrForm, channels: parseInt(e.target.value) || 4 })}>
+                                        <option value={4}>4 Channels</option>
+                                        <option value={8}>8 Channels</option>
+                                        <option value={16}>16 Channels</option>
+                                        <option value={32}>32 Channels</option>
+                                        <option value={64}>64 Channels</option>
+                                    </select>
+                                </div>
+                                <div className="form-group">
+                                    <label className="form-label">Stream Profile</label>
+                                    <select className="form-select" value={nvrForm.subtype}
+                                        onChange={e => setNvrForm({ ...nvrForm, subtype: parseInt(e.target.value) || 0 })}>
+                                        <option value={0}>Mainstream (Full HD)</option>
+                                        <option value={1}>Substream (AI Optimized)</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <button className="btn btn-secondary" onClick={handleProbeNvr} disabled={nvrScanning} style={{ width: '100%', marginBottom: 16 }}>
+                                {nvrScanning ? <RefreshCw size={14} className="spin" /> : <RefreshCw size={14} />}
+                                {nvrScanning ? 'Scanning NVR Channels...' : 'Scan & Probe NVR Channels'}
+                            </button>
+
+                            {/* Scanned Channels Result Table */}
+                            {nvrChannels.length > 0 && (
+                                <div>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                                        <strong style={{ fontSize: 14 }}>Discovered Channels ({nvrChannels.length})</strong>
+                                        <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>Select channels to import</span>
+                                    </div>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                                        {nvrChannels.map((ch, idx) => (
+                                            <div key={ch.channel_number} style={{
+                                                display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px',
+                                                borderRadius: 'var(--radius-md)', background: 'var(--color-bg-secondary)',
+                                                border: ch.selected ? '1px solid var(--color-primary)' : '1px solid var(--color-border)',
+                                            }}>
+                                                <input type="checkbox" checked={ch.selected}
+                                                    onChange={e => {
+                                                        const updated = [...nvrChannels];
+                                                        updated[idx].selected = e.target.checked;
+                                                        setNvrChannels(updated);
+                                                    }} />
+                                                <div style={{ width: 32, textAlign: 'center', fontWeight: 700, fontSize: 12, color: 'var(--text-accent)' }}>
+                                                    Ch {ch.channel_number}
+                                                </div>
+                                                <input className="form-input" value={ch.name} style={{ flex: 2, minWidth: 140 }}
+                                                    onChange={e => {
+                                                        const updated = [...nvrChannels];
+                                                        updated[idx].name = e.target.value;
+                                                        setNvrChannels(updated);
+                                                    }}
+                                                    placeholder={`NVR Ch ${ch.channel_number}`} />
+                                                <select className="form-select" value={ch.room_id} style={{ flex: 2, minWidth: 140 }}
+                                                    onChange={e => {
+                                                        const updated = [...nvrChannels];
+                                                        updated[idx].room_id = e.target.value;
+                                                        setNvrChannels(updated);
+                                                    }}>
+                                                    <option value="">No Room</option>
+                                                    {rooms.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+                                                </select>
+                                                <span className={`badge ${ch.is_online ? 'badge-success' : 'badge-neutral'}`} style={{ width: 70, textAlign: 'center' }}>
+                                                    {ch.is_online ? 'ONLINE' : 'OFFLINE'}
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                        <div className="modal-footer">
+                            <button className="btn btn-secondary" onClick={() => setShowNvrModal(false)}>Cancel</button>
+                            <button className="btn btn-primary" onClick={handleImportNvr}
+                                disabled={nvrImporting || nvrChannels.filter(c => c.selected).length === 0}>
+                                {nvrImporting ? 'Importing Channels...' : `Import Selected Channels (${nvrChannels.filter(c => c.selected).length})`}
                             </button>
                         </div>
                     </div>

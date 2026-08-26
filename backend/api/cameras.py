@@ -6,7 +6,17 @@ Camera CRUD + health status + snapshot endpoints.
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import Response
 
-from backend.db.schemas import CameraCreate, CameraModel, EventCreate, EventType, EventSeverity, AdminModel
+from backend.db.schemas import (
+    CameraCreate,
+    CameraModel,
+    EventCreate,
+    EventType,
+    EventSeverity,
+    AdminModel,
+    NvrProbeRequest,
+    NvrProbeResponse,
+    NvrImportRequest,
+)
 from backend.db.repositories import CameraRepository, EventRepository
 from backend.config import get_config
 from backend.api.auth import get_current_admin
@@ -399,3 +409,91 @@ def delete_camera(camera_id: str, current_admin: AdminModel = Depends(get_curren
     ))
 
     return {"status": "deleted", "camera_id": camera_id}
+
+
+# ── NVR / DVR Multi-Channel Discovery & Import ──────────
+
+@router.post("/nvr/probe", response_model=NvrProbeResponse)
+def probe_nvr_endpoint(
+    req: NvrProbeRequest,
+    current_admin: AdminModel = Depends(get_current_admin),
+):
+    """
+    Probe an NVR / DVR device across multiple channels (requires admin authentication).
+    Tests RTSP connectivity for each channel and returns status and preview URLs.
+    """
+    from backend.utils.nvr_utils import probe_nvr
+
+    channels = probe_nvr(
+        host=req.host,
+        port=req.port,
+        username=req.username,
+        password=req.password,
+        brand=req.brand,
+        channel_count=req.channels,
+        subtype=req.subtype,
+    )
+
+    online_count = sum(1 for c in channels if c["is_online"])
+
+    return NvrProbeResponse(
+        host=req.host,
+        brand=req.brand,
+        total_scanned=len(channels),
+        online_count=online_count,
+        channels=channels,
+    )
+
+
+@router.post("/nvr/import", response_model=list[CameraModel])
+def import_nvr_channels(
+    req: NvrImportRequest,
+    current_admin: AdminModel = Depends(get_current_admin),
+):
+    """
+    Batch-import probed NVR channels as active cameras in Firestore and the vision pipeline.
+    """
+    imported_cameras = []
+    vision_cfg = get_config("vision")
+
+    for ch in req.channels:
+        if not ch.rtsp_url:
+            continue
+
+        cam_create = CameraCreate(
+            name=ch.name,
+            type="ip",
+            ip=ch.rtsp_url,
+            room_id=ch.room_id,
+            enabled=ch.enabled,
+        )
+        cam = CameraRepository.create(cam_create)
+        _rebuild_id_map()
+
+        # Start in running pipeline
+        if _pipeline and cam.enabled:
+            from backend.vision.camera import CameraStream
+            camera_stream = CameraStream(
+                camera_id=cam.id,
+                name=cam.name,
+                source=cam.ip,
+                camera_type="ip",
+                target_fps=vision_cfg.get("target_fps", 25),
+            )
+            _pipeline.add_camera(camera_stream)
+
+        EventRepository.create(EventCreate(
+            type=EventType.CAMERA_ADDED,
+            details={
+                "name": cam.name,
+                "type": "nvr_channel",
+                "channel_number": ch.channel_number,
+                "ip": cam.ip,
+                "created_by": current_admin.username,
+            },
+            severity=EventSeverity.INFO,
+        ))
+        imported_cameras.append(cam)
+
+    return imported_cameras
+

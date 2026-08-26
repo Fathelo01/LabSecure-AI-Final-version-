@@ -133,6 +133,44 @@ export interface CameraConfig {
     room_id?: string;
 }
 
+export interface NvrProbeRequest {
+    host: string;
+    port?: number;
+    username?: string;
+    password?: string;
+    brand?: string;
+    channels?: number;
+    subtype?: number;
+}
+
+export interface NvrChannelInfo {
+    channel_number: number;
+    name: string;
+    rtsp_url: string;
+    display_url: string;
+    is_online: boolean;
+}
+
+export interface NvrProbeResponse {
+    host: string;
+    brand: string;
+    total_scanned: number;
+    online_count: number;
+    channels: NvrChannelInfo[];
+}
+
+export interface NvrChannelImport {
+    channel_number: number;
+    name: string;
+    rtsp_url: string;
+    room_id?: string;
+    enabled: boolean;
+}
+
+export interface NvrImportRequest {
+    channels: NvrChannelImport[];
+}
+
 export interface CameraHealth {
     camera_id: string;
     name: string;

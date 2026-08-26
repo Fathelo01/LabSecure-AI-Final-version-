@@ -388,6 +388,46 @@ class CameraModel(BaseModel):
     model_config = {"extra": "ignore"}
 
 
+# ── NVR / DVR Schemas ───────────────────────────────────
+
+class NvrProbeRequest(BaseModel):
+    host: str = Field(..., description="NVR Host IP or domain")
+    port: int = Field(554, ge=1, le=65535, description="RTSP port")
+    username: Optional[str] = None
+    password: Optional[str] = None
+    brand: str = Field("generic", description="NVR brand preset (hikvision, dahua, uniview, reolink, axis, amcrest, hanwha, generic)")
+    channels: int = Field(4, ge=1, le=64, description="Number of channels to scan")
+    subtype: int = Field(0, ge=0, le=1, description="0 for mainstream (HD), 1 for substream (low-latency AI)")
+
+
+class NvrChannelInfo(BaseModel):
+    channel_number: int
+    name: str
+    rtsp_url: str
+    display_url: str
+    is_online: bool
+
+
+class NvrProbeResponse(BaseModel):
+    host: str
+    brand: str
+    total_scanned: int
+    online_count: int
+    channels: list[NvrChannelInfo]
+
+
+class NvrChannelImport(BaseModel):
+    channel_number: int
+    name: str
+    rtsp_url: str
+    room_id: Optional[str] = None
+    enabled: bool = True
+
+
+class NvrImportRequest(BaseModel):
+    channels: list[NvrChannelImport]
+
+
 # ── Room ───────────────────────────────────────────────
 
 class RoomCreate(BaseModel):

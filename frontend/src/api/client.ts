@@ -8,6 +8,7 @@ import type {
     Room, RoomCreate,
     DoorStatus, KnockResponse, SimClockState,
     AttendanceSession, AttendanceResponse,
+    NvrProbeRequest, NvrProbeResponse, NvrImportRequest,
 } from './types';
 import { MOCK_ENABLED, installMock, createFakeFeedSocket } from './mock';
 
@@ -142,6 +143,10 @@ export const camerasApi = {
         api.put<CameraConfig>(`/api/cameras/${id}`, data).then(r => r.data),
     delete: (id: string) =>
         api.delete(`/api/cameras/${id}`).then(r => r.data),
+    nvrProbe: (data: NvrProbeRequest) =>
+        api.post<NvrProbeResponse>('/api/cameras/nvr/probe', data).then(r => r.data),
+    nvrImport: (data: NvrImportRequest) =>
+        api.post<CameraConfig[]>('/api/cameras/nvr/import', data).then(r => r.data),
 };
 
 // ── Rooms ─────────────────────────────────────────────
