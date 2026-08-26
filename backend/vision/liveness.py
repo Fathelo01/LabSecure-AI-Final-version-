@@ -85,12 +85,18 @@ class LivenessDetector:
         is_live = combined >= self.threshold
         return is_live, round(combined, 4)
 
+    def _preprocess_gray(self, face: np.ndarray) -> np.ndarray:
+        """Convert to grayscale with adaptive contrast normalization (CLAHE) for robust lighting resilience."""
+        gray = cv2.cvtColor(face, cv2.COLOR_BGR2GRAY)
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        return clahe.apply(gray)
+
     def _analyze_texture(self, face: np.ndarray) -> float:
         """
         LBP-based texture analysis (vectorized).
         Real faces have richer micro-texture patterns than flat prints or screens.
         """
-        gray = cv2.cvtColor(face, cv2.COLOR_BGR2GRAY)
+        gray = self._preprocess_gray(face)
 
         # Vectorized LBP: compare each pixel's 8 neighbors against center
         center = gray[1:-1, 1:-1]
@@ -122,7 +128,7 @@ class LivenessDetector:
         Printed photos have less depth variation.
         Real faces have natural, varied edge distributions.
         """
-        gray = cv2.cvtColor(face, cv2.COLOR_BGR2GRAY)
+        gray = self._preprocess_gray(face)
         laplacian = cv2.Laplacian(gray, cv2.CV_64F)
         variance = laplacian.var()
 

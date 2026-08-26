@@ -42,6 +42,10 @@ export default function CameraFeed({ camera, compact = false }: CameraFeedProps)
             .then(blob => { if (blob && !destroyed) updateFrame(blob); })
             .catch(() => {});
 
+        let reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
+        let reconnectDelay = 1000;
+        const MAX_RECONNECT_DELAY = 10000;
+
         const connect = () => {
             if (destroyed) return;
             try {
@@ -49,7 +53,10 @@ export default function CameraFeed({ camera, compact = false }: CameraFeedProps)
                 ws.binaryType = 'arraybuffer';
                 wsRef.current = ws;
 
-                ws.onopen = () => setState(s => ({ ...s, connected: true }));
+                ws.onopen = () => {
+                    reconnectDelay = 1000; // Reset backoff on successful connect
+                    setState(s => ({ ...s, connected: true }));
+                };
 
                 ws.onmessage = (event) => {
                     let blob: Blob;
@@ -64,13 +71,27 @@ export default function CameraFeed({ camera, compact = false }: CameraFeedProps)
                     frameCountRef.current++;
                 };
 
-                ws.onerror = () => setState(s => ({ ...s, connected: false }));
-                ws.onclose = () => {
+                const scheduleReconnect = () => {
                     setState(s => ({ ...s, connected: false }));
-                    if (!destroyed) setTimeout(connect, 3000);
+                    if (!destroyed && !reconnectTimeout) {
+                        reconnectTimeout = setTimeout(() => {
+                            reconnectTimeout = null;
+                            reconnectDelay = Math.min(reconnectDelay * 1.5, MAX_RECONNECT_DELAY);
+                            connect();
+                        }, reconnectDelay);
+                    }
                 };
+
+                ws.onerror = scheduleReconnect;
+                ws.onclose = scheduleReconnect;
             } catch {
-                if (!destroyed) setTimeout(connect, 3000);
+                if (!destroyed && !reconnectTimeout) {
+                    reconnectTimeout = setTimeout(() => {
+                        reconnectTimeout = null;
+                        reconnectDelay = Math.min(reconnectDelay * 1.5, MAX_RECONNECT_DELAY);
+                        connect();
+                    }, reconnectDelay);
+                }
             }
         };
 
@@ -83,6 +104,7 @@ export default function CameraFeed({ camera, compact = false }: CameraFeedProps)
 
         return () => {
             destroyed = true;
+            if (reconnectTimeout) clearTimeout(reconnectTimeout);
             wsRef.current?.close();
             clearInterval(fpsTimerRef.current);
         };

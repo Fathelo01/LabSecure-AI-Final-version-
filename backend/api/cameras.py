@@ -3,12 +3,13 @@ LabSecure AI v2 — Camera Management API
 Camera CRUD + health status + snapshot endpoints.
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import Response
 
-from backend.db.schemas import CameraCreate, CameraModel, EventCreate, EventType, EventSeverity
+from backend.db.schemas import CameraCreate, CameraModel, EventCreate, EventType, EventSeverity, AdminModel
 from backend.db.repositories import CameraRepository, EventRepository
 from backend.config import get_config
+from backend.api.auth import get_current_admin
 
 router = APIRouter(prefix="/api/cameras", tags=["Cameras"])
 
@@ -223,8 +224,8 @@ def get_raw_snapshot(camera_id: str):
 
 
 @router.post("/", response_model=CameraModel, status_code=201)
-def create_camera(data: CameraCreate):
-    """Create a new camera and start it in the vision pipeline immediately."""
+def create_camera(data: CameraCreate, current_admin: AdminModel = Depends(get_current_admin)):
+    """Create a new camera and start it in the vision pipeline immediately (requires admin authentication)."""
     cam = CameraRepository.create(data)
 
     # Rebuild map FIRST so we know if this Firestore camera maps to a config.yaml camera.
@@ -288,7 +289,7 @@ def create_camera(data: CameraCreate):
 
     EventRepository.create(EventCreate(
         type=EventType.CAMERA_ADDED,
-        details={"name": data.name, "type": data.type, "ip": data.ip or "N/A"},
+        details={"name": data.name, "type": data.type, "ip": data.ip or "N/A", "created_by": current_admin.username},
         severity=EventSeverity.INFO,
     ))
 
@@ -296,8 +297,8 @@ def create_camera(data: CameraCreate):
 
 
 @router.put("/{camera_id}", response_model=CameraModel)
-def update_camera(camera_id: str, data: dict):
-    """Update camera fields (name, room_id, enabled, ip)."""
+def update_camera(camera_id: str, data: dict, current_admin: AdminModel = Depends(get_current_admin)):
+    """Update camera fields (name, room_id, enabled, ip) (requires admin authentication)."""
     cam = CameraRepository.get_by_id(camera_id)
     if not cam:
         raise HTTPException(status_code=404, detail="Camera not found")
@@ -359,6 +360,7 @@ def update_camera(camera_id: str, data: dict):
             "camera_id": camera_id,
             "name": updated.name,
             "changes": {k: data[k] for k in data.keys()},
+            "updated_by": current_admin.username,
         },
         severity=EventSeverity.INFO,
     ))
@@ -367,8 +369,8 @@ def update_camera(camera_id: str, data: dict):
 
 
 @router.delete("/{camera_id}")
-def delete_camera(camera_id: str):
-    """Delete a camera and remove it from the vision pipeline."""
+def delete_camera(camera_id: str, current_admin: AdminModel = Depends(get_current_admin)):
+    """Delete a camera and remove it from the vision pipeline (requires admin authentication)."""
     cam = CameraRepository.get_by_id(camera_id)
     if not cam:
         raise HTTPException(status_code=404, detail="Camera not found")
@@ -392,9 +394,8 @@ def delete_camera(camera_id: str):
 
     EventRepository.create(EventCreate(
         type=EventType.CAMERA_DELETED,
-        details={"camera_id": camera_id, "name": cam.name, "type": cam.type},
+        details={"camera_id": camera_id, "name": cam.name, "type": cam.type, "deleted_by": current_admin.username},
         severity=EventSeverity.WARNING,
     ))
 
     return {"status": "deleted", "camera_id": camera_id}
-

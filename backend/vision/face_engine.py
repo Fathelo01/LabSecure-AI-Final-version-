@@ -131,7 +131,7 @@ class FaceEngine:
         database: dict[str, np.ndarray],
     ) -> tuple[Optional[str], float]:
         """
-        Match an embedding against a database of known faces.
+        Match an embedding against a database of known faces using vectorized cosine similarity.
 
         Args:
             embedding: 512-d face embedding
@@ -140,14 +140,33 @@ class FaceEngine:
         Returns:
             (user_id or None, similarity_score)
         """
-        best_match = None
-        best_score = 0.0
+        if embedding is None or not database:
+            return None, 0.0
 
-        for user_id, db_embedding in database.items():
-            score = self.compare(embedding, db_embedding)
-            if score > best_score:
-                best_score = score
-                best_match = user_id
+        query_norm = np.linalg.norm(embedding)
+        if query_norm == 0:
+            return None, 0.0
+        query_normalized = embedding / query_norm
+
+        # Filter to matching dimensions and pre-normalize
+        valid_users = []
+        matrix_list = []
+        for uid, db_emb in database.items():
+            if db_emb is not None and db_emb.shape == embedding.shape:
+                norm = np.linalg.norm(db_emb)
+                if norm > 0:
+                    valid_users.append(uid)
+                    matrix_list.append(db_emb / norm)
+
+        if not matrix_list:
+            return None, 0.0
+
+        matrix = np.vstack(matrix_list)  # (N, D)
+        scores = np.dot(matrix, query_normalized)  # (N,)
+
+        best_idx = int(np.argmax(scores))
+        best_score = float(scores[best_idx])
+        best_match = valid_users[best_idx]
 
         logger.info(f"Match result: id={best_match}, score={best_score:.3f}, threshold={self.recognition_threshold}")
         if best_score >= self.recognition_threshold:

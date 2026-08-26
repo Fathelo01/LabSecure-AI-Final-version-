@@ -3,10 +3,11 @@ LabSecure AI v2 — Permission Matrix API
 Manage role and user-level access permissions.
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 
-from backend.db.schemas import PermissionModel, PermissionCreate, PermissionUpdate, EventCreate, EventType, EventSeverity
+from backend.db.schemas import PermissionModel, PermissionCreate, PermissionUpdate, EventCreate, EventType, EventSeverity, AdminModel
 from backend.db.repositories import PermissionRepository, EventRepository
+from backend.api.auth import get_current_admin
 
 router = APIRouter(prefix="/api/permissions", tags=["Permissions"])
 
@@ -39,8 +40,8 @@ def get_role_permissions(role: str):
 
 
 @router.post("/", response_model=PermissionModel, status_code=201)
-def create_permission(data: PermissionCreate):
-    """Create a new permission entry."""
+def create_permission(data: PermissionCreate, current_admin: AdminModel = Depends(get_current_admin)):
+    """Create a new permission entry (requires admin authentication)."""
     perm = PermissionRepository.create(data)
 
     EventRepository.create(EventCreate(
@@ -51,7 +52,8 @@ def create_permission(data: PermissionCreate):
             "schedule_ids": data.schedule_ids,
             "can_unlock": data.can_unlock,
             "can_access_outside_schedule": data.can_access_outside_schedule,
-            "granted_by": data.granted_by,
+            "granted_by": data.granted_by or current_admin.username,
+            "created_by": current_admin.username,
         },
         severity=EventSeverity.INFO,
     ))
@@ -60,8 +62,8 @@ def create_permission(data: PermissionCreate):
 
 
 @router.put("/{perm_id}", response_model=PermissionModel)
-def update_permission(perm_id: str, data: PermissionUpdate):
-    """Update a permission."""
+def update_permission(perm_id: str, data: PermissionUpdate, current_admin: AdminModel = Depends(get_current_admin)):
+    """Update a permission (requires admin authentication)."""
     perm = PermissionRepository.update(perm_id, data)
     if not perm:
         raise HTTPException(status_code=404, detail="Permission not found")
@@ -73,6 +75,7 @@ def update_permission(perm_id: str, data: PermissionUpdate):
             "permission_id": perm_id,
             "can_unlock": data.can_unlock,
             "can_access_outside_schedule": data.can_access_outside_schedule,
+            "updated_by": current_admin.username,
         },
         severity=EventSeverity.INFO,
     ))
@@ -81,14 +84,14 @@ def update_permission(perm_id: str, data: PermissionUpdate):
 
 
 @router.delete("/{perm_id}")
-def delete_permission(perm_id: str):
-    """Delete a permission entry."""
+def delete_permission(perm_id: str, current_admin: AdminModel = Depends(get_current_admin)):
+    """Delete a permission entry (requires admin authentication)."""
     if not PermissionRepository.delete(perm_id):
         raise HTTPException(status_code=404, detail="Permission not found")
 
     EventRepository.create(EventCreate(
         type=EventType.PERMISSION_REVOKED,
-        details={"permission_id": perm_id},
+        details={"permission_id": perm_id, "deleted_by": current_admin.username},
         severity=EventSeverity.WARNING,
     ))
 

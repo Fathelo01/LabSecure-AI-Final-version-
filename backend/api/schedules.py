@@ -6,12 +6,13 @@ CRUD endpoints for weekly lab access schedules.
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 
-from backend.db.schemas import ScheduleModel, ScheduleCreate, ScheduleUpdate, EventCreate, EventType, EventSeverity, PermissionCreate
+from backend.db.schemas import ScheduleModel, ScheduleCreate, ScheduleUpdate, EventCreate, EventType, EventSeverity, PermissionCreate, AdminModel
 from backend.db.repositories import ScheduleRepository, EventRepository, UserRepository, PermissionRepository
 from backend.utils.sim_clock import sim_clock
 from backend.utils.schedule_utils import get_schedule_window_for_day
+from backend.api.auth import get_current_admin
 
 router = APIRouter(prefix="/api/schedules", tags=["Schedules"])
 
@@ -32,8 +33,8 @@ def get_schedule(schedule_id: str):
 
 
 @router.post("/", response_model=ScheduleModel, status_code=201)
-def create_schedule(data: ScheduleCreate):
-    """Create a new weekly schedule."""
+def create_schedule(data: ScheduleCreate, current_admin: AdminModel = Depends(get_current_admin)):
+    """Create a new weekly schedule (requires admin authentication)."""
     schedule = ScheduleRepository.create(data)
 
     # Auto-create a permission for the assigned teacher (if any)
@@ -47,6 +48,7 @@ def create_schedule(data: ScheduleCreate):
             "days": data.days,
             "start_time": data.start_time,
             "end_time": data.end_time,
+            "created_by": current_admin.username,
         },
         severity=EventSeverity.INFO,
     ))
@@ -55,8 +57,8 @@ def create_schedule(data: ScheduleCreate):
 
 
 @router.put("/{schedule_id}", response_model=ScheduleModel)
-def update_schedule(schedule_id: str, data: ScheduleUpdate):
-    """Update schedule fields."""
+def update_schedule(schedule_id: str, data: ScheduleUpdate, current_admin: AdminModel = Depends(get_current_admin)):
+    """Update schedule fields (requires admin authentication)."""
     schedule = ScheduleRepository.update(schedule_id, data)
     if not schedule:
         raise HTTPException(status_code=404, detail="Schedule not found")
@@ -70,6 +72,7 @@ def update_schedule(schedule_id: str, data: ScheduleUpdate):
         details={
             "schedule_id": schedule_id,
             "name": data.name or schedule.name,
+            "updated_by": current_admin.username,
         },
         severity=EventSeverity.INFO,
     ))
@@ -95,8 +98,8 @@ def _ensure_teacher_permission(teacher_id: str, schedule_id: str):
 
 
 @router.delete("/{schedule_id}")
-def delete_schedule(schedule_id: str):
-    """Delete a schedule."""
+def delete_schedule(schedule_id: str, current_admin: AdminModel = Depends(get_current_admin)):
+    """Delete a schedule (requires admin authentication)."""
     schedule = ScheduleRepository.get_by_id(schedule_id)
     if not schedule:
         raise HTTPException(status_code=404, detail="Schedule not found")
@@ -106,7 +109,11 @@ def delete_schedule(schedule_id: str):
 
     EventRepository.create(EventCreate(
         type=EventType.SCHEDULE_DELETED,
-        details={"schedule_id": schedule_id, "name": schedule.name},
+        details={
+            "schedule_id": schedule_id, 
+            "name": schedule.name, 
+            "deleted_by": current_admin.username
+        },
         severity=EventSeverity.WARNING,
     ))
 

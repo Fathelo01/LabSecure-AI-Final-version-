@@ -3,11 +3,12 @@ LabSecure AI v2 — User Management API
 CRUD endpoints for managing lab users and their face enrollments.
 """
 
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Depends
 from typing import Optional
 
-from backend.db.schemas import UserModel, UserCreate, UserUpdate, UserRole, EventCreate, EventType, EventSeverity
+from backend.db.schemas import UserModel, UserCreate, UserUpdate, UserRole, EventCreate, EventType, EventSeverity, AdminModel
 from backend.db.repositories import UserRepository, EventRepository
+from backend.api.auth import get_current_admin
 
 router = APIRouter(prefix="/api/users", tags=["Users"])
 
@@ -19,8 +20,8 @@ def list_users(active_only: bool = False):
 
 
 @router.get("/descriptors")
-def get_all_descriptors():
-    """Return face descriptors for all enrolled users (for client-side matching)."""
+def get_all_descriptors(current_admin: AdminModel = Depends(get_current_admin)):
+    """Return face descriptors for all enrolled users (requires admin authentication)."""
     return UserRepository.get_all_descriptors()
 
 
@@ -34,15 +35,15 @@ def get_user(user_id: str):
 
 
 @router.post("/", response_model=UserModel, status_code=201)
-def create_user(data: UserCreate):
-    """Create a new user."""
+def create_user(data: UserCreate, current_admin: AdminModel = Depends(get_current_admin)):
+    """Create a new user (requires admin authentication)."""
     user = UserRepository.create(data)
 
     # Log event
     EventRepository.create(EventCreate(
         type=EventType.USER_CREATED,
         user_id=user.id,
-        details={"name": user.name, "role": user.role.value if hasattr(user.role, 'value') else user.role},
+        details={"name": user.name, "role": user.role.value if hasattr(user.role, 'value') else user.role, "created_by": current_admin.username},
         severity=EventSeverity.INFO,
     ))
 
@@ -50,8 +51,8 @@ def create_user(data: UserCreate):
 
 
 @router.put("/{user_id}", response_model=UserModel)
-def update_user(user_id: str, data: UserUpdate):
-    """Update user fields."""
+def update_user(user_id: str, data: UserUpdate, current_admin: AdminModel = Depends(get_current_admin)):
+    """Update user fields (requires admin authentication)."""
     user = UserRepository.update(user_id, data)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -61,7 +62,7 @@ def update_user(user_id: str, data: UserUpdate):
         EventRepository.create(EventCreate(
             type=EventType.ROLE_CHANGE,
             user_id=user_id,
-            details={"new_role": data.role.value, "name": user.name},
+            details={"new_role": data.role.value if hasattr(data.role, 'value') else str(data.role), "name": user.name, "updated_by": current_admin.username},
             severity=EventSeverity.WARNING,
         ))
 
@@ -77,7 +78,7 @@ def update_user(user_id: str, data: UserUpdate):
         EventRepository.create(EventCreate(
             type=EventType.USER_UPDATED,
             user_id=user_id,
-            details={"name": user.name, **changes},
+            details={"name": user.name, **changes, "updated_by": current_admin.username},
             severity=EventSeverity.INFO,
         ))
 
@@ -85,8 +86,8 @@ def update_user(user_id: str, data: UserUpdate):
 
 
 @router.delete("/{user_id}")
-def delete_user(user_id: str):
-    """Delete a user."""
+def delete_user(user_id: str, current_admin: AdminModel = Depends(get_current_admin)):
+    """Delete a user (requires admin authentication)."""
     user = UserRepository.get_by_id(user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -97,7 +98,7 @@ def delete_user(user_id: str):
     EventRepository.create(EventCreate(
         type=EventType.USER_DELETED,
         user_id=user_id,
-        details={"name": user.name, "role": user.role.value if hasattr(user.role, 'value') else user.role},
+        details={"name": user.name, "role": user.role.value if hasattr(user.role, 'value') else user.role, "deleted_by": current_admin.username},
         severity=EventSeverity.WARNING,
     ))
 
@@ -106,7 +107,7 @@ def delete_user(user_id: str):
 
 
 @router.post("/{user_id}/enroll-face")
-async def enroll_face(user_id: str, photo: UploadFile = File(...)):
+async def enroll_face(user_id: str, photo: UploadFile = File(...), current_admin: AdminModel = Depends(get_current_admin)):
     """
     Enroll a face for a user.
     Runs InsightFace detection in a thread-pool executor so the FastAPI event loop

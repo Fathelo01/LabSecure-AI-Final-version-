@@ -62,3 +62,27 @@ def purge_expired_guest_biometrics():
             
     if purged_count > 0:
         logger.info(f"Successfully purged {purged_count} expired guest biometric records.")
+
+
+def purge_old_events(retention_days: int = 90) -> int:
+    """Purge or prune event log documents older than retention_days (default 90 days)."""
+    try:
+        from google.cloud.firestore_v1 import FieldFilter
+        from datetime import timedelta
+        db = get_firestore()
+        cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
+        events_ref = db.collection("events").where(filter=FieldFilter("timestamp", "<", cutoff)).limit(500)
+        docs = list(events_ref.stream())
+        deleted = 0
+        batch = db.batch()
+        for doc in docs:
+            batch.delete(doc.reference)
+            deleted += 1
+        if deleted > 0:
+            batch.commit()
+            logger.info(f"Purged {deleted} historical audit log events older than {retention_days} days.")
+        return deleted
+    except Exception as e:
+        logger.warning(f"Error purging old events: {e}")
+        return 0
+

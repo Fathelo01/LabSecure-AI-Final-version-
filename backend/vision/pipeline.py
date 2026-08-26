@@ -423,9 +423,18 @@ class VisionPipeline:
 
                     identity = tracker.get_identity(track_id)
 
+                    # Run liveness check (EVERY FRAME)
+                    face_crop = self.face_engine.get_face_crop(frame, face_data["bbox"])
+                    if face_crop is not None:
+                        is_live, liveness_score = self.liveness_detector.check(face_crop)
+                    else:
+                        is_live, liveness_score = True, 1.0  # Fallback
+
                     # Run recognition for new faces or periodically
                     if is_new or (identity is None and detection_count % self._recognition_interval == 0):
                         embedding = face_data.get("embedding")
+                        user_id = None
+                        confidence = 0.0
                         if embedding is None:
                             logger.warning(f"[{cam_id}] Face embedding is None!")
                         elif not self.face_database:
@@ -450,39 +459,37 @@ class VisionPipeline:
                                 user_id, confidence = self.face_engine.recognize(
                                     embedding,
                                     compatible_db,
-                                )
+                                    )
 
-                                info = self.user_info.get(user_id, {}) if user_id else {}
-                                identity = {
-                                    "user_id": user_id,
-                                    "name": info.get("name", "Unknown"),
-                                    "role": info.get("role", "unknown"),
-                                    "confidence": confidence,
-                                    "status": "recognized" if user_id else "unknown",
-                                }
-                                tracker.set_identity(track_id, identity)
+                        info = self.user_info.get(user_id, {}) if user_id else {}
+                        status_label = "spoof" if not is_live else ("recognized" if user_id else "unknown")
+                        identity = {
+                            "user_id": user_id,
+                            "name": info.get("name", "Unknown"),
+                            "role": info.get("role", "unknown"),
+                            "confidence": confidence,
+                            "is_live": is_live,
+                            "liveness_score": liveness_score,
+                            "status": status_label,
+                            "embedding": embedding,
+                        }
+                        tracker.set_identity(track_id, identity)
 
-                                # Trigger access event callback
-                                if self.on_access_event and user_id:
-                                    self.on_access_event(cam_id, user_id, identity)
-
-                    # Run liveness check (EVERY FRAME)
-                    face_crop = self.face_engine.get_face_crop(frame, face_data["bbox"])
-                    if face_crop is not None:
-                        is_live, liveness_score = self.liveness_detector.check(face_crop)
+                        # Trigger access event callback (for recognized users, unknown faces, and spoofs)
+                        if self.on_access_event:
+                            self.on_access_event(cam_id, user_id, identity)
                     else:
-                        is_live, liveness_score = True, 1.0  # Fallback
-
-                    current_identity = tracker.get_identity(track_id)
-                    if current_identity:
-                        current_identity["is_live"] = is_live
-                        current_identity["liveness_score"] = liveness_score
-                        if not is_live:
-                            current_identity["status"] = "spoof"
-                        elif current_identity.get("status") == "spoof":
-                            # Restore previous verified state
-                            current_identity["status"] = "recognized" if current_identity.get("user_id") else "unknown"
-                        tracker.set_identity(track_id, current_identity)
+                        current_identity = tracker.get_identity(track_id)
+                        if current_identity:
+                            current_identity["is_live"] = is_live
+                            current_identity["liveness_score"] = liveness_score
+                            if not is_live:
+                                current_identity["status"] = "spoof"
+                            elif current_identity.get("status") == "spoof":
+                                # Restore previous verified state
+                                current_identity["status"] = "recognized" if current_identity.get("user_id") else "unknown"
+                            tracker.set_identity(track_id, current_identity)
+                            identity = current_identity
 
                     # Build annotation data
                     annotation = {

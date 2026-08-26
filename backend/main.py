@@ -217,22 +217,23 @@ async def lifespan(app: FastAPI):
     except Exception as migration_err:
         logger.warning(f"Skipping database biometric migration: {migration_err}")
 
-    # ── Start Automated Biometric Data Retention Scheduler ──
+    # ── Start Automated Data Retention Scheduler ─────────────
     try:
-        from backend.services.retention import purge_expired_guest_biometrics
+        from backend.services.retention import purge_expired_guest_biometrics, purge_old_events
         import asyncio
 
         async def retention_scheduler():
             while True:
                 try:
                     purge_expired_guest_biometrics()
+                    purge_old_events(retention_days=90)
                 except Exception as scheduler_err:
                     logger.error(f"Error in data retention job: {scheduler_err}")
                 # Run once every 24 hours
                 await asyncio.sleep(24 * 3600)
 
         asyncio.create_task(retention_scheduler())
-        logger.info("✓ Automated Biometric Data Retention Scheduler started")
+        logger.info("✓ Automated Data Retention Scheduler started")
     except Exception as scheduler_init_err:
         logger.warning(f"✗ Automated Biometric Data Retention Scheduler init failed: {scheduler_init_err}")
 
@@ -268,32 +269,34 @@ async def lifespan(app: FastAPI):
     logger.info("Shutdown complete.")
 
 
-def _handle_access_event(camera_id: str, user_id: str, identity: dict):
-    """Callback from vision pipeline when a face is recognized."""
+def _handle_access_event(camera_id: str, user_id: Optional[str], identity: dict):
+    """Callback from vision pipeline when a face is recognized, unknown, or spoofed."""
     from backend.db.schemas import EventCreate, EventType, EventSeverity
     from backend.db.repositories import EventRepository
 
     try:
-        if identity.get("status") == "unknown":
-            # Report to anomaly detector
+        status = identity.get("status", "unknown")
+        embedding = identity.get("embedding")
+
+        if status == "unknown" or user_id is None:
+            # Report to anomaly detector with face embedding for cross-camera correlation
             if dependencies.anomaly_detector:
-                dependencies.anomaly_detector.report_unknown(camera_id)
+                dependencies.anomaly_detector.report_unknown(camera_id, embedding=embedding)
 
             EventRepository.create(EventCreate(
                 type=EventType.UNKNOWN_FACE,
                 camera_id=camera_id,
-                details={"confidence": identity.get("confidence", 0)},
+                details={"confidence": identity.get("confidence", 0), "liveness": identity.get("liveness_score", 0)},
                 severity=EventSeverity.WARNING,
             ))
         else:
             # Run access validation
             if dependencies.access_controller:
-                from backend.core.access_control import AccessController
                 decision = dependencies.access_controller.validate(
                     user_id=user_id,
                     role=identity.get("role"),
-                    is_live=identity.get("is_live", False),
-                    liveness_score=identity.get("liveness_score", 0),
+                    is_live=identity.get("is_live", True),
+                    liveness_score=identity.get("liveness_score", 1.0),
                 )
 
                 EventRepository.create(EventCreate(
