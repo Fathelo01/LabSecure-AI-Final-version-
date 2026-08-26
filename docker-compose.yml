@@ -1,0 +1,28 @@
+version: '3.8'
+
+services:
+  labsecure:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: labsecure-ai
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - LABSECURE_JWT_SECRET=${LABSECURE_JWT_SECRET:-labsecure_production_secret_change_me}
+      - AXIS_CAM_URL=${AXIS_CAM_URL:-http://192.168.1.55/mjpg/video.mjpg}
+      - ADMIN_DEFAULT_USER=${ADMIN_DEFAULT_USER:-admin}
+      - ADMIN_DEFAULT_PASS=${ADMIN_DEFAULT_PASS:-admin123}
+    volumes:
+      # Mount Firebase service account key (if using Firestore)
+      - ./firebase-service-account.json:/app/firebase-service-account.json:ro
+      # Persist downloaded commercial models
+      - ./backend/models:/app/backend/models
+      # Optional: live configuration overrides
+      - ./config.yaml:/app/config.yaml:ro
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

@@ -143,18 +143,12 @@ export default function EventsPage() {
         return () => clearInterval(intervalRef.current);
     }, [autoRefresh, filters]);
 
-    const exportCsv = () => {
-        const headers = ['Timestamp', 'Type', 'Severity', 'Camera', 'User ID', 'Details'];
-        const rows = events.map(e => [
-            e.timestamp || '', e.type, e.severity, e.camera_id,
-            e.user_id || '', JSON.stringify(e.details),
-        ]);
-        const csv = [headers, ...rows].map(r => r.join(',')).join('\n');
-        const blob = new Blob([csv], { type: 'text/csv' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url; a.download = 'events.csv'; a.click();
-        URL.revokeObjectURL(url);
+    const exportData = (format: 'csv' | 'json') => {
+        const API_BASE = import.meta.env.VITE_API_BASE || '';
+        const params = new URLSearchParams({ format });
+        if (filters.type) params.append('type', filters.type);
+        if (filters.severity) params.append('severity', filters.severity);
+        window.open(`${API_BASE}/api/events/export?${params.toString()}`, '_blank');
     };
 
     const formatTime = (ts?: string) => {
@@ -184,16 +178,17 @@ export default function EventsPage() {
                     </div>
                 </div>
                 <div className="stat-card">
-                    <div className="stat-label">Critical Alerts</div>
+                    <div className="stat-label">Unknown Faces</div>
                     <div className="stat-value" style={{ color: 'var(--color-warning)' }}>
-                        {stats?.by_severity?.critical || 0}
+                        {stats?.by_type?.unknown_face || 0}
                     </div>
                 </div>
             </div>
 
             {/* Filters */}
             <div className="page-toolbar">
-                <div className="filter-bar">
+                <div className="page-toolbar-filters">
+                    <Filter size={16} style={{ color: 'var(--text-tertiary)' }} />
                     <select className="form-select" value={filters.type}
                         onChange={e => setFilters({ ...filters, type: e.target.value })}>
                         <option value="">All Types</option>
@@ -262,8 +257,11 @@ export default function EventsPage() {
                         <RefreshCw size={14} className={autoRefresh ? 'spin' : ''} />
                         {autoRefresh ? 'Live' : 'Paused'}
                     </button>
-                    <button className="btn btn-secondary btn-sm" onClick={exportCsv}>
-                        <Download size={14} /> CSV
+                    <button className="btn btn-secondary btn-sm" onClick={() => exportData('csv')}>
+                        <Download size={14} /> Export CSV
+                    </button>
+                    <button className="btn btn-secondary btn-sm" onClick={() => exportData('json')}>
+                        <Download size={14} /> JSON
                     </button>
                 </div>
             </div>

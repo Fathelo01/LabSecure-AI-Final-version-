@@ -357,15 +357,6 @@ app.include_router(door_ctrl.router)
 app.include_router(sim_clock_router)
 
 
-@app.get("/")
-def root():
-    return {
-        "name": "LabSecure AI v2",
-        "version": app_config.get("version", "2.0.0"),
-        "status": "operational",
-    }
-
-
 @app.get("/health")
 def health_check():
     return {
@@ -374,3 +365,32 @@ def health_check():
         "camera_monitor": dependencies.camera_monitor is not None,
         "access_controller": dependencies.access_controller is not None,
     }
+
+
+# ── Production Static Frontend (SPA) ──────────────────────
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
+from pathlib import Path
+
+frontend_dist = Path(__file__).parent.parent / "frontend" / "dist"
+if frontend_dist.exists() and (frontend_dist / "index.html").exists():
+    assets_dir = frontend_dist / "assets"
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+    @app.get("/{full_path:path}")
+    async def serve_spa(full_path: str):
+        if full_path.startswith("api/") or full_path.startswith("ws/"):
+            raise HTTPException(status_code=404, detail="API endpoint not found")
+        file_path = frontend_dist / full_path
+        if file_path.is_file():
+            return FileResponse(file_path)
+        return FileResponse(frontend_dist / "index.html")
+else:
+    @app.get("/")
+    def root():
+        return {
+            "name": "LabSecure AI v2",
+            "version": app_config.get("version", "2.0.0"),
+            "status": "operational",
+        }

@@ -68,3 +68,64 @@ def event_stats(
         "by_type": type_counts,
         "by_severity": severity_counts,
     }
+
+
+@router.get("/export")
+def export_events(
+    format: str = Query("csv", description="Export format: csv or json"),
+    type: Optional[str] = Query(None, description="Filter by event type"),
+    severity: Optional[str] = Query(None, description="Filter by severity"),
+    from_time: Optional[datetime] = Query(None, alias="from"),
+    to_time: Optional[datetime] = Query(None, alias="to"),
+):
+    """
+    Export audit events for compliance reporting (CSV or JSON format).
+    Suitable for BIPA, GDPR, FERPA, and institutional security audits.
+    """
+    import csv
+    import io
+    import json
+    from fastapi.responses import Response
+
+    events = EventRepository.query(
+        event_type=type,
+        severity=severity,
+        from_time=from_time,
+        to_time=to_time,
+        limit=1000,
+    )
+
+    now_str = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+
+    if format.lower() == "json":
+        json_data = [e.model_dump(mode="json") for e in events]
+        content = json.dumps(json_data, indent=2)
+        return Response(
+            content=content,
+            media_type="application/json",
+            headers={"Content-Disposition": f"attachment; filename=labsecure_audit_{now_str}.json"},
+        )
+
+    # Default: CSV export
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["Timestamp (UTC)", "Event ID", "Type", "Severity", "User ID", "Camera ID", "Details"])
+
+    for e in events:
+        ts_str = e.timestamp.isoformat() if e.timestamp else ""
+        details_str = json.dumps(e.details) if e.details else ""
+        writer.writerow([
+            ts_str,
+            e.id or "",
+            e.type,
+            e.severity,
+            e.user_id or "",
+            e.camera_id or "",
+            details_str,
+        ])
+
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename=labsecure_audit_{now_str}.csv"},
+    )

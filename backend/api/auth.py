@@ -8,9 +8,38 @@ import logging
 import jwt
 from datetime import datetime, timedelta
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Depends
+import time
+from collections import defaultdict
+from fastapi import APIRouter, HTTPException, Depends, Request
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel
+
+# Rate limiter for login attempts: max 5 failed attempts per 60s per IP
+_failed_attempts: dict[str, list[float]] = defaultdict(list)
+_RATE_LIMIT_WINDOW = 60.0  # seconds
+_MAX_FAILED_ATTEMPTS = 5
+
+
+def _check_rate_limit(ip: str):
+    now = time.time()
+    _failed_attempts[ip] = [t for t in _failed_attempts[ip] if now - t < _RATE_LIMIT_WINDOW]
+    if len(_failed_attempts[ip]) >= _MAX_FAILED_ATTEMPTS:
+        retry_after = int(_RATE_LIMIT_WINDOW - (now - _failed_attempts[ip][0]))
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many failed login attempts. Please wait {max(1, retry_after)} seconds before trying again.",
+            headers={"Retry-After": str(max(1, retry_after))},
+        )
+
+
+def _record_failed_attempt(ip: str):
+    _failed_attempts[ip].append(time.time())
+
+
+def _clear_failed_attempts(ip: str):
+    if ip in _failed_attempts:
+        del _failed_attempts[ip]
+
 
 from backend.db.schemas import AdminCreate, AdminModel, EventCreate, EventType, EventSeverity
 from backend.db.repositories import AdminRepository, EventRepository, UserRepository
@@ -94,8 +123,11 @@ async def get_current_admin(token: str = Depends(oauth2_scheme)) -> AdminModel:
 # ── Endpoints ──────────────────────────────────────────
 
 @router.post("/login", response_model=Token)
-async def login(credentials: AdminLogin):
-    """Authenticate an admin and return a JWT token."""
+async def login(credentials: AdminLogin, request: Request):
+    """Authenticate an admin and return a JWT token with brute-force rate limiting."""
+    client_ip = request.client.host if request.client else "unknown"
+    _check_rate_limit(client_ip)
+
     try:
         admin = AdminRepository.get_by_username(credentials.username)
     except FileNotFoundError as e:
@@ -109,17 +141,19 @@ async def login(credentials: AdminLogin):
             ),
         )
     if not admin or not AdminRepository.verify_password(credentials.password, admin.password_hash):
+        _record_failed_attempt(client_ip)
         EventRepository.create(EventCreate(
             type=EventType.ADMIN_LOGIN_FAILED,
-            details={"username": credentials.username},
+            details={"username": credentials.username, "ip": client_ip},
             severity=EventSeverity.WARNING,
         ))
         raise HTTPException(status_code=401, detail="Incorrect username or password")
 
+    _clear_failed_attempts(client_ip)
     access_token = create_access_token(data={"sub": admin.username, "role": admin.role})
     EventRepository.create(EventCreate(
         type=EventType.ADMIN_LOGIN,
-        details={"username": admin.username, "role": admin.role},
+        details={"username": admin.username, "role": admin.role, "ip": client_ip},
         severity=EventSeverity.INFO,
     ))
     return {"access_token": access_token, "token_type": "bearer", "role": admin.role}
