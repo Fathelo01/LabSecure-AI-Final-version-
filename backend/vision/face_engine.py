@@ -149,14 +149,6 @@ class FaceEngine:
                 best_score = score
                 best_match = user_id
 
-        import os
-        project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        debug_file = os.path.join(project_root, "debug_output.txt")
-        try:
-            with open(debug_file, "a") as f:
-                f.write(f"Match result: id={best_match}, score={best_score:.3f}, threshold={self.recognition_threshold}\n")
-        except Exception:
-            pass
         logger.info(f"Match result: id={best_match}, score={best_score:.3f}, threshold={self.recognition_threshold}")
         if best_score >= self.recognition_threshold:
             return best_match, best_score

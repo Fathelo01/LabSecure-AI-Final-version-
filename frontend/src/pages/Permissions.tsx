@@ -95,7 +95,7 @@ export default function PermissionsPage() {
 
     return (
         <div>
-            <div className="flex items-center justify-between mb-6">
+            <div className="page-toolbar">
                 <div className="flex items-center gap-3">
                     <Shield size={20} style={{ color: 'var(--text-accent)' }} />
                     <span style={{ color: 'var(--text-secondary)', fontSize: 13 }}>

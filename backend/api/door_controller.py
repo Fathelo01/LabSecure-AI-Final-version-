@@ -31,6 +31,7 @@ from backend.utils.schedule_utils import (
     get_schedule_in_grace_period,
     is_user_authorized_to_unlock,
     get_attendance_status,
+    get_today_schedule_window,
 )
 from backend.db.repositories import RoomRepository, CameraRepository
 
@@ -75,7 +76,8 @@ class DoorState:
         self.unlocked_at = sim_clock.now()
         self.schedule_id = schedule.id
         self.schedule_name = schedule.name
-        self.schedule_end_time = schedule.end_time
+        _start, end_time = get_today_schedule_window(schedule)
+        self.schedule_end_time = end_time
 
         # Fresh lists for the new session
         self.attendance = []
@@ -174,6 +176,24 @@ class DoorState:
         active_schedule = get_active_schedule(self.room_id)
         grace_schedule = get_schedule_in_grace_period(self.room_id) if not active_schedule else None
 
+        active_payload = None
+        if active_schedule:
+            s0, s1 = get_today_schedule_window(active_schedule)
+            active_payload = {
+                "id": active_schedule.id,
+                "name": active_schedule.name,
+                "start_time": s0,
+                "end_time": s1,
+            }
+        elif grace_schedule:
+            s0, s1 = get_today_schedule_window(grace_schedule)
+            active_payload = {
+                "id": grace_schedule.id,
+                "name": f"{grace_schedule.name} (grace period)",
+                "start_time": s0,
+                "end_time": s1,
+            }
+
         return {
             "room_id": self.room_id,
             "room_name": self.room_name,
@@ -185,21 +205,7 @@ class DoorState:
             "schedule_name": self.schedule_name,
             "schedule_end_time": self.schedule_end_time,
             "auto_lock_at": auto_lock_at,
-            "active_schedule": (
-                {
-                    "id": active_schedule.id,
-                    "name": active_schedule.name,
-                    "start_time": active_schedule.start_time,
-                    "end_time": active_schedule.end_time,
-                } if active_schedule else (
-                    {
-                        "id": grace_schedule.id,
-                        "name": f"{grace_schedule.name} (grace period)",
-                        "start_time": grace_schedule.start_time,
-                        "end_time": grace_schedule.end_time,
-                    } if grace_schedule else None
-                )
-            ),
+            "active_schedule": active_payload,
             # Three distinct entry lists
             "attendance": self.attendance,
             "attendance_count": len(self.attendance),
@@ -369,21 +375,31 @@ def _continuous_scan(room_id: str, door: DoorState, stop_event: threading.Event)
                     with _doors_lock:
                         is_new = door.record_entry(user_id, name, role, status, photo_b64)
 
-                    # Write an access_granted event for every newly recorded enrolled
-                    # attendee so they appear in the schedule attendance report.
-                    if is_new and status == "present" and user_id:
+                    # Log every newly recorded face (present / visitor / unknown).
+                    if is_new:
                         try:
+                            if status == "present" and user_id:
+                                ev_type = EventType.ACCESS_GRANTED
+                                sev = EventSeverity.INFO
+                            elif status == "not_enrolled" and user_id:
+                                ev_type = EventType.ACCESS_DENIED
+                                sev = EventSeverity.WARNING
+                            else:
+                                ev_type = EventType.UNKNOWN_FACE
+                                sev = EventSeverity.WARNING
                             EventRepository.create(EventCreate(
-                                type=EventType.ACCESS_GRANTED,
+                                type=ev_type,
                                 camera_id=cam_id or "",
                                 user_id=user_id,
-                                severity=EventSeverity.INFO,
+                                severity=sev,
                                 details={
                                     "name": name,
                                     "role": role or "unknown",
                                     "reason": "door_scan",
+                                    "status": status,
                                     "schedule_id": schedule.id,
                                     "schedule_name": schedule.name,
+                                    "room_id": room_id,
                                 },
                             ))
                             flush_events()
@@ -415,7 +431,24 @@ def _autolock_loop():
                     active = get_active_schedule(door.room_id)
                     grace = get_schedule_in_grace_period(door.room_id)
                     if not active and not grace:
+                        room_id = door.room_id
+                        room_name = door.room_name
                         door.lock()
+                        try:
+                            from backend.db.repositories import EventRepository, flush_events
+                            from backend.db.schemas import EventCreate, EventType, EventSeverity
+                            EventRepository.create(EventCreate(
+                                type=EventType.DOOR_LOCKED,
+                                details={
+                                    "room_id": room_id,
+                                    "room_name": room_name,
+                                    "reason": "auto_lock_schedule_ended",
+                                },
+                                severity=EventSeverity.INFO,
+                            ))
+                            flush_events()
+                        except Exception as ev_err:
+                            logger.error(f"[{room_id}] Failed to log auto-lock: {ev_err}")
         except Exception as e:
             logger.error(f"Auto-lock error: {e}")
         _time.sleep(15)
@@ -446,6 +479,33 @@ def list_doors():
         _get_or_create_door(room.id)
     with _doors_lock:
         return [door.to_dict() for door in _doors.values()]
+
+
+@router.get("/hardware/state")
+def hardware_lock_state():
+    """
+    Lightweight lock state for Pico / servo hardware.
+    Returns a single JSON payload so the Pico only needs one HTTP call.
+    """
+    emergency_lock = False
+    try:
+        from backend.db.repositories import SystemStateRepository
+        emergency_lock = bool(SystemStateRepository.get().emergency_lock)
+    except Exception as e:
+        logger.warning(f"Hardware state: could not read emergency status ({e})")
+
+    unlocked_rooms: list[str] = []
+    with _doors_lock:
+        for door in _doors.values():
+            if not door.locked:
+                unlocked_rooms.append(door.room_name or door.room_id)
+
+    unlocked = (not emergency_lock) and len(unlocked_rooms) > 0
+    return {
+        "unlocked": unlocked,
+        "emergency_lock": emergency_lock,
+        "unlocked_rooms": unlocked_rooms,
+    }
 
 
 @router.get("/{room_id}/status")
@@ -529,7 +589,26 @@ def knock_door(room_id: str):
     if is_user_authorized_to_unlock(user_id, user_role, active):
         door.unlock(user_id, user_name, active)
         _log_knock(EventType.ACCESS_GRANTED, EventSeverity.INFO, "authorized_manual_knock", user_id, user_name, user_role, identity)
-        
+        try:
+            EventRepository.create(EventCreate(
+                type=EventType.DOOR_UNLOCKED,
+                camera_id=cam_id or "",
+                user_id=user_id,
+                severity=EventSeverity.INFO,
+                details={
+                    "name": user_name,
+                    "role": user_role,
+                    "reason": "authorized_manual_knock",
+                    "room_id": room_id,
+                    "room_name": door.room_name,
+                    "schedule_id": active.id,
+                    "schedule_name": active.name,
+                },
+            ))
+            flush_events()
+        except Exception:
+            pass
+
         return KnockResponse(
             granted=True,
             message=(
@@ -585,6 +664,35 @@ def manual_scan(room_id: str):
         with _doors_lock:
             new = door.record_entry(user_id, name, role, status, photo_b64)
 
+        if new:
+            try:
+                from backend.db.repositories import EventRepository, flush_events
+                from backend.db.schemas import EventCreate, EventType, EventSeverity
+                if status == "present" and user_id:
+                    ev_type, sev = EventType.ACCESS_GRANTED, EventSeverity.INFO
+                elif status == "not_enrolled" and user_id:
+                    ev_type, sev = EventType.ACCESS_DENIED, EventSeverity.WARNING
+                else:
+                    ev_type, sev = EventType.UNKNOWN_FACE, EventSeverity.WARNING
+                EventRepository.create(EventCreate(
+                    type=ev_type,
+                    camera_id=_get_cam_id_for_room(room_id) or "",
+                    user_id=user_id,
+                    severity=sev,
+                    details={
+                        "name": name,
+                        "role": role or "unknown",
+                        "reason": "manual_scan",
+                        "status": status,
+                        "schedule_id": schedule.id,
+                        "schedule_name": schedule.name,
+                        "room_id": room_id,
+                    },
+                ))
+                flush_events()
+            except Exception as ev_err:
+                logger.error(f"[{room_id}] Failed to log manual scan event: {ev_err}")
+
         logged.append({"name": name, "status": status, "recorded": new})
 
     return {"scanned": len(logged), "entries": logged}
@@ -596,6 +704,17 @@ def lock_door(room_id: str):
     door = _get_or_create_door(room_id)
     with _doors_lock:
         door.lock()
+    try:
+        from backend.db.repositories import EventRepository, flush_events
+        from backend.db.schemas import EventCreate, EventType, EventSeverity
+        EventRepository.create(EventCreate(
+            type=EventType.DOOR_LOCKED,
+            details={"room_id": room_id, "room_name": door.room_name, "reason": "manual_lock"},
+            severity=EventSeverity.INFO,
+        ))
+        flush_events()
+    except Exception as ev_err:
+        logger.error(f"[{room_id}] Failed to log door lock: {ev_err}")
     return {"status": "locked", "room_id": room_id}
 
 
@@ -608,6 +727,23 @@ def unlock_door_manually(room_id: str):
         raise HTTPException(status_code=400, detail="No active schedule to unlock for.")
     with _doors_lock:
         door.unlock("admin", "Manual Override", schedule)
+    try:
+        from backend.db.repositories import EventRepository, flush_events
+        from backend.db.schemas import EventCreate, EventType, EventSeverity
+        EventRepository.create(EventCreate(
+            type=EventType.DOOR_UNLOCKED,
+            details={
+                "room_id": room_id,
+                "room_name": door.room_name,
+                "reason": "manual_override",
+                "schedule_id": schedule.id,
+                "schedule_name": schedule.name,
+            },
+            severity=EventSeverity.WARNING,
+        ))
+        flush_events()
+    except Exception as ev_err:
+        logger.error(f"[{room_id}] Failed to log door unlock: {ev_err}")
     return {"status": "unlocked", "room_id": room_id}
 
 
@@ -617,4 +753,15 @@ def debug_unlock_door(room_id: str, locked: bool):
     door = _get_or_create_door(room_id)
     with _doors_lock:
         door.locked = locked
+    try:
+        from backend.db.repositories import EventRepository, flush_events
+        from backend.db.schemas import EventCreate, EventType, EventSeverity
+        EventRepository.create(EventCreate(
+            type=EventType.DOOR_LOCKED if locked else EventType.DOOR_UNLOCKED,
+            details={"room_id": room_id, "room_name": door.room_name, "reason": "debug_override"},
+            severity=EventSeverity.WARNING,
+        ))
+        flush_events()
+    except Exception as ev_err:
+        logger.error(f"[{room_id}] Failed to log debug door state: {ev_err}")
     return {"status": "ok", "locked": door.locked}

@@ -36,6 +36,7 @@ class EventType(str, Enum):
     USER_UPDATED = "user_updated"
     USER_DELETED = "user_deleted"
     CAMERA_ADDED = "camera_added"
+    CAMERA_UPDATED = "camera_updated"
     CAMERA_DELETED = "camera_deleted"
     PERMISSION_GRANTED = "permission_granted"
     PERMISSION_UPDATED = "permission_updated"
@@ -48,6 +49,13 @@ class EventType(str, Enum):
     ROOM_DELETED = "room_deleted"
     ADMIN_CREATED = "admin_created"
     ADMIN_DELETED = "admin_deleted"
+    ADMIN_LOGIN = "admin_login"
+    ADMIN_LOGIN_FAILED = "admin_login_failed"
+    FACE_ENROLLED = "face_enrolled"
+    DOOR_LOCKED = "door_locked"
+    DOOR_UNLOCKED = "door_unlocked"
+    SIM_CLOCK_SET = "sim_clock_set"
+    SIM_CLOCK_RESET = "sim_clock_reset"
 
 
 class EventSeverity(str, Enum):
@@ -110,13 +118,23 @@ class UserUpdate(BaseModel):
 # ── Schedule ───────────────────────────────────────────
 
 VALID_DAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
+TIME_PATTERN = r"^\d{2}:\d{2}$"
+
+
+class DayTimeWindow(BaseModel):
+    """Per-day class hours for a schedule."""
+    start_time: str = Field(..., pattern=TIME_PATTERN)
+    end_time: str = Field(..., pattern=TIME_PATTERN)
 
 
 class ScheduleCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     days: list[str]
-    start_time: str = Field(..., pattern=r"^\d{2}:\d{2}$")
-    end_time: str = Field(..., pattern=r"^\d{2}:\d{2}$")
+    start_time: str = Field(..., pattern=TIME_PATTERN)
+    end_time: str = Field(..., pattern=TIME_PATTERN)
+    # Optional per-day overrides: {"monday": {"start_time":"08:00","end_time":"10:00"}, ...}
+    # When set for a day, that day's window is used instead of the global start/end.
+    day_times: Optional[dict[str, DayTimeWindow]] = None
     roles: list[UserRole] = []
     user_overrides: list[str] = []
     room_id: Optional[str] = None
@@ -131,6 +149,22 @@ class ScheduleCreate(BaseModel):
                 raise ValueError(f"Invalid day: {day}. Must be one of {VALID_DAYS}")
         return [d.lower() for d in v]
 
+    @field_validator("day_times")
+    @classmethod
+    def validate_day_times(cls, v):
+        if v is None:
+            return v
+        normalized: dict[str, DayTimeWindow] = {}
+        for day, window in v.items():
+            day_l = day.lower()
+            if day_l not in VALID_DAYS:
+                raise ValueError(f"Invalid day in day_times: {day}")
+            if isinstance(window, DayTimeWindow):
+                normalized[day_l] = window
+            else:
+                normalized[day_l] = DayTimeWindow.model_validate(window)
+        return normalized
+
 
 class ScheduleModel(BaseModel):
     id: Optional[str] = None
@@ -138,14 +172,23 @@ class ScheduleModel(BaseModel):
     days: list[str]
     start_time: str
     end_time: str
+    day_times: Optional[dict[str, DayTimeWindow]] = None
     roles: list[str] = []
     user_overrides: list[str] = []
     room_id: Optional[str] = None
     teacher_id: Optional[str] = None   # The specific teacher who can unlock this door
     active: bool = True
 
+    model_config = {"extra": "ignore"}
+
     def to_firestore(self) -> dict:
         data = self.model_dump(exclude={"id"}, exclude_none=True)
+        # Store day_times as plain dicts for Firestore
+        if data.get("day_times"):
+            data["day_times"] = {
+                day: (w if isinstance(w, dict) else w.model_dump() if hasattr(w, "model_dump") else w)
+                for day, w in data["day_times"].items()
+            }
         return data
 
 
@@ -154,11 +197,28 @@ class ScheduleUpdate(BaseModel):
     days: Optional[list[str]] = None
     start_time: Optional[str] = None
     end_time: Optional[str] = None
+    day_times: Optional[dict[str, DayTimeWindow]] = None
     roles: Optional[list[str]] = None
     user_overrides: Optional[list[str]] = None
     room_id: Optional[str] = None
     teacher_id: Optional[str] = None
     active: Optional[bool] = None
+
+    @field_validator("day_times")
+    @classmethod
+    def validate_day_times(cls, v):
+        if v is None:
+            return v
+        normalized: dict[str, DayTimeWindow] = {}
+        for day, window in v.items():
+            day_l = day.lower()
+            if day_l not in VALID_DAYS:
+                raise ValueError(f"Invalid day in day_times: {day}")
+            if isinstance(window, DayTimeWindow):
+                normalized[day_l] = window
+            else:
+                normalized[day_l] = DayTimeWindow.model_validate(window)
+        return normalized
 
 
 # ── Permission ─────────────────────────────────────────
@@ -248,6 +308,9 @@ class EventModel(BaseModel):
     camera_id: str = ""
     details: dict = {}
     timestamp: Optional[datetime] = None
+    # Real write time — keeps new access events at the top even when sim-clock
+    # stamps use a demo hour/date.
+    recorded_at: Optional[datetime] = None
     severity: str = "info"
 
     def to_firestore(self) -> dict:

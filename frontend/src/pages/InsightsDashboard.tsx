@@ -6,15 +6,16 @@ import {
     Activity, Camera, Clock, TrendingUp, Wifi, WifiOff,
 } from 'lucide-react';
 import { eventsApi, camerasApi } from '../api/client';
-import type { SystemEvent, EventStats, CameraHealth } from '../api/types';
+import type { SystemEvent, EventStats, CameraHealth, CameraConfig } from '../api/types';
 
 // ── Bar Chart ──────────────────────────────────────────────────────────
 function BarChart({ data }: { data: { label: string; value: number; color: string }[] }) {
     const max = Math.max(...data.map(d => d.value), 1);
     return (
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 150, paddingTop: 8 }}>
+        <div className="bar-chart-scroll">
+            <div className="bar-chart-inner">
             {data.map(({ label, value, color }) => (
-                <div key={label} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                <div key={label} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, minWidth: 40 }}>
                     <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600, minHeight: 16 }}>
                         {value > 0 ? value : ''}
                     </span>
@@ -34,6 +35,7 @@ function BarChart({ data }: { data: { label: string; value: number; color: strin
                     </span>
                 </div>
             ))}
+            </div>
         </div>
     );
 }
@@ -53,7 +55,7 @@ function DonutChart({ segments }: { segments: { label: string; value: number; co
     });
 
     return (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 24, flexWrap: 'wrap' }}>
+        <div className="insights-donut-wrap">
             <svg width={120} height={120} style={{ flexShrink: 0 }}>
                 <g transform="rotate(-90 60 60)">
                     {total === 0
@@ -135,7 +137,28 @@ export default function InsightsDashboard() {
     const load = () => {
         eventsApi.stats().then(setStats).catch(() => {});
         eventsApi.list({ limit: 10 }).then(setRecent).catch(() => {});
-        camerasApi.health().then(h => setCameras(h.cameras)).catch(() => {});
+        Promise.all([camerasApi.list(), camerasApi.health()])
+            .then(([list, health]) => {
+                const healthById = new Map(health.cameras.map(h => [h.camera_id, h]));
+                const merged: CameraHealth[] = list.map((cam: CameraConfig) => {
+                    const h = healthById.get(cam.id);
+                    return {
+                        camera_id: cam.id,
+                        name: cam.name,
+                        type: cam.type,
+                        connected: h?.connected ?? false,
+                        fps: h?.fps ?? 0,
+                        last_frame_time: h?.last_frame_time,
+                    };
+                });
+                for (const h of health.cameras) {
+                    if (!merged.some(c => c.camera_id === h.camera_id)) {
+                        merged.push(h);
+                    }
+                }
+                setCameras(merged);
+            })
+            .catch(() => {});
     };
 
     useEffect(() => {

@@ -6,7 +6,7 @@ set any day/time and walk through the full access-control flow live.
 """
 
 import logging
-from datetime import datetime, timezone, timedelta
+from datetime import datetime
 from fastapi import APIRouter
 from pydantic import BaseModel
 from typing import Optional
@@ -36,9 +36,12 @@ class _SimClock:
         return self.now().strftime("%A").lower()
 
     def set(self, date_str: str, hour: int, minute: int):
-        """Override the clock to a specific date + time."""
-        target_date = datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=timezone.utc)
-        self._override = target_date.replace(
+        """Override the clock to a specific date + time (naive local wall-clock).
+
+        Must stay timezone-naive so door/event timestamps match the hour the
+        presenter sets (UTC stamps were shifting e.g. 16:00 → 12:00 in UTC-4).
+        """
+        self._override = datetime.strptime(date_str, "%Y-%m-%d").replace(
             hour=hour, minute=minute, second=0, microsecond=0,
         )
         self._day_override = self._override.strftime("%A").lower()
@@ -88,6 +91,16 @@ def get_clock():
 def set_clock(data: SetClockRequest):
     """Override the simulation clock to a specific date + time."""
     sim_clock.set(data.date, data.hour, data.minute)
+    try:
+        from backend.db.repositories import EventRepository
+        from backend.db.schemas import EventCreate, EventType, EventSeverity
+        EventRepository.create(EventCreate(
+            type=EventType.SIM_CLOCK_SET,
+            details={"date": data.date, "hour": data.hour, "minute": data.minute},
+            severity=EventSeverity.INFO,
+        ))
+    except Exception as e:
+        logger.warning(f"Failed to log sim-clock set: {e}")
     return {"status": "set", **sim_clock.to_dict()}
 
 
@@ -95,4 +108,14 @@ def set_clock(data: SetClockRequest):
 def reset_clock():
     """Reset simulation clock to real system time."""
     sim_clock.reset()
+    try:
+        from backend.db.repositories import EventRepository
+        from backend.db.schemas import EventCreate, EventType, EventSeverity
+        EventRepository.create(EventCreate(
+            type=EventType.SIM_CLOCK_RESET,
+            details={},
+            severity=EventSeverity.INFO,
+        ))
+    except Exception as e:
+        logger.warning(f"Failed to log sim-clock reset: {e}")
     return {"status": "reset", **sim_clock.to_dict()}

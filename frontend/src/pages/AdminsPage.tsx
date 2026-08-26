@@ -98,55 +98,55 @@ export default function AdminsPage() {
 
             <div className="card">
                 <div className="table-container">
-                    <table className="table">
-                        <thead>
-                            <tr>
-                                <th>Username</th>
-                                <th>Role</th>
-                                <th>Created</th>
-                                <th style={{ textAlign: 'right' }}>Actions</th>
+                <table className="table">
+                    <thead>
+                        <tr>
+                            <th>Username</th>
+                            <th>Role</th>
+                            <th>Created</th>
+                            <th style={{ textAlign: 'right' }}>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {admins.map(admin => (
+                            <tr key={admin.id}>
+                                <td>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                        <div style={{
+                                            width: 32, height: 32, borderRadius: 8,
+                                            background: admin.role === 'teacher' ? 'rgba(245, 158, 11, 0.15)' : 'var(--color-primary-bg)',
+                                            color: admin.role === 'teacher' ? '#f59e0b' : 'var(--color-primary)',
+                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                        }}>
+                                            {admin.role === 'teacher' ? <GraduationCap size={16} /> : <Shield size={16} />}
+                                        </div>
+                                        <div style={{ minWidth: 0 }}>
+                                            <div style={{ fontWeight: 500, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{admin.username}</div>
+                                            <div style={{ fontSize: 12, color: 'var(--text-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>ID: {admin.id}</div>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <span className={`badge ${admin.role === 'teacher' ? 'badge-warning' : 'badge-info'}`}>
+                                        {admin.role === 'teacher' ? '👩‍🏫 Teacher' : '🔑 Admin'}
+                                    </span>
+                                </td>
+                                <td>
+                                    <span style={{ color: 'var(--text-secondary)' }}>
+                                        {admin.created_at ? new Date(admin.created_at).toLocaleString() : 'System Default'}
+                                    </span>
+                                </td>
+                                <td>
+                                    <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                                        <button className="btn btn-ghost" style={{ color: 'var(--color-danger)' }} onClick={() => handleDelete(admin.id)}>
+                                            <Trash2 size={16} />
+                                        </button>
+                                    </div>
+                                </td>
                             </tr>
-                        </thead>
-                        <tbody>
-                            {admins.map(admin => (
-                                <tr key={admin.id}>
-                                    <td>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                            <div style={{
-                                                width: 32, height: 32, borderRadius: 8,
-                                                background: admin.role === 'teacher' ? 'rgba(245, 158, 11, 0.15)' : 'var(--color-primary-bg)',
-                                                color: admin.role === 'teacher' ? '#f59e0b' : 'var(--color-primary)',
-                                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                            }}>
-                                                {admin.role === 'teacher' ? <GraduationCap size={16} /> : <Shield size={16} />}
-                                            </div>
-                                            <div style={{ minWidth: 0 }}>
-                                                <div style={{ fontWeight: 500, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{admin.username}</div>
-                                                <div style={{ fontSize: 12, color: 'var(--text-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>ID: {admin.id}</div>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td>
-                                        <span className={`badge ${admin.role === 'teacher' ? 'badge-warning' : 'badge-info'}`}>
-                                            {admin.role === 'teacher' ? '👩‍🏫 Teacher' : '🔑 Admin'}
-                                        </span>
-                                    </td>
-                                    <td>
-                                        <span style={{ color: 'var(--text-secondary)' }}>
-                                            {admin.created_at ? new Date(admin.created_at).toLocaleString() : 'System Default'}
-                                        </span>
-                                    </td>
-                                    <td>
-                                        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                                            <button className="btn btn-ghost" style={{ color: 'var(--color-danger)' }} onClick={() => handleDelete(admin.id)}>
-                                                <Trash2 size={16} />
-                                            </button>
-                                        </div>
-                                    </td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
+                        ))}
+                    </tbody>
+                </table>
                 </div>
                 {admins.length === 0 && (
                     <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-secondary)' }}>

@@ -8,11 +8,15 @@ export type EventType =
     | 'emergency_unlock' | 'guest_registered' | 'guest_expired'
     | 'guest_revoked' | 'anomaly_alert' | 'user_created'
     | 'user_updated' | 'user_deleted'
-    | 'camera_added' | 'camera_deleted'
+    | 'camera_added' | 'camera_updated' | 'camera_deleted'
     | 'permission_granted' | 'permission_updated' | 'permission_revoked'
     | 'schedule_created' | 'schedule_updated' | 'schedule_deleted'
     | 'room_created' | 'room_updated' | 'room_deleted'
-    | 'admin_created' | 'admin_deleted';
+    | 'admin_created' | 'admin_deleted'
+    | 'admin_login' | 'admin_login_failed'
+    | 'face_enrolled'
+    | 'door_locked' | 'door_unlocked'
+    | 'sim_clock_set' | 'sim_clock_reset';
 
 export type EventSeverity = 'info' | 'warning' | 'critical';
 
@@ -22,6 +26,8 @@ export interface User {
     student_id: string;
     role: UserRole;
     active: boolean;
+    biometric_consent?: boolean;
+    consent_timestamp?: string;
     face_encoding_ref?: string;
     created_at?: string;
     updated_at?: string;
@@ -32,6 +38,13 @@ export interface UserCreate {
     student_id: string;
     role: UserRole;
     active: boolean;
+    biometric_consent?: boolean;
+    consent_timestamp?: string;
+}
+
+export interface DayTimeWindow {
+    start_time: string;
+    end_time: string;
 }
 
 export interface Schedule {
@@ -40,6 +53,8 @@ export interface Schedule {
     days: string[];
     start_time: string;
     end_time: string;
+    /** Per-day hours. When set for a day, overrides global start/end for that day. */
+    day_times?: Record<string, DayTimeWindow>;
     roles: string[];
     user_overrides: string[];
     room_id?: string;
@@ -52,6 +67,7 @@ export interface ScheduleCreate {
     days: string[];
     start_time: string;
     end_time: string;
+    day_times?: Record<string, DayTimeWindow>;
     roles: string[];
     user_overrides: string[];
     room_id?: string;

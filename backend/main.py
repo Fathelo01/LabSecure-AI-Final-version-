@@ -156,6 +156,7 @@ async def lifespan(app: FastAPI):
         logger.warning(f"✗ Door auto-lock thread failed: {e}")
 
     # ── Database Biometric Encryption Migration ────────────
+    # Requires LABSECURE_MASTER_KEY env var (64-char hex, 32 bytes).
     try:
         from backend.db.firebase_client import get_firestore
         from backend.core.encryption import BiometricEncryptor

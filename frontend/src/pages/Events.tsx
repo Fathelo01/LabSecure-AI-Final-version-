@@ -16,11 +16,15 @@ const eventIcons: Record<string, typeof ShieldCheck> = {
     guest_registered: UserPlus, guest_expired: Clock, guest_revoked: Trash2,
     role_change: Shield,
     user_created: UserPlus, user_updated: Pencil, user_deleted: UserX,
-    camera_added: Camera, camera_deleted: Trash2,
+    camera_added: Camera, camera_updated: Pencil, camera_deleted: Trash2,
     permission_granted: ShieldCheck, permission_updated: Pencil, permission_revoked: ShieldX,
     schedule_created: Calendar, schedule_updated: Pencil, schedule_deleted: Trash2,
     room_created: DoorOpen, room_updated: Pencil, room_deleted: Trash2,
     admin_created: UserPlus, admin_deleted: UserX,
+    admin_login: User, admin_login_failed: ShieldX,
+    face_enrolled: UserPlus,
+    door_locked: Lock, door_unlocked: DoorOpen,
+    sim_clock_set: Clock, sim_clock_reset: Clock,
 };
 
 const severityClass: Record<string, string> = {
@@ -42,12 +46,31 @@ function describeEvent(event: SystemEvent): string {
             return `User "${d.name || '?'}" role changed to ${d.new_role || '?'}`;
         case 'camera_added':
             return `Camera "${d.name || '?'}" added (${d.type || '?'})`;
+        case 'camera_updated':
+            return `Camera "${d.name || '?'}" updated`;
         case 'camera_deleted':
             return `Camera "${d.name || '?'}" removed`;
         case 'admin_created':
             return `Admin/Teacher account "${d.username || '?'}" created by ${d.created_by || '?'}`;
         case 'admin_deleted':
             return `Admin/Teacher account "${d.username || '?'}" deleted by ${d.deleted_by || '?'}`;
+        case 'admin_login':
+            return `Login successful for "${d.username || '?'}"` + (d.role ? ` (${d.role})` : '');
+        case 'admin_login_failed':
+            return `Login failed for "${d.username || '?'}"`;
+        case 'face_enrolled':
+            return `Face enrolled for ${d.subject || 'user'} "${d.name || '?'}"` +
+                (d.embedding_dim ? ` (${d.embedding_dim}-dim)` : '');
+        case 'door_locked':
+            return `Door locked` + (d.room_name ? ` — ${d.room_name}` : '') +
+                (d.reason ? ` (${d.reason})` : '');
+        case 'door_unlocked':
+            return `Door unlocked` + (d.room_name ? ` — ${d.room_name}` : '') +
+                (d.reason ? ` (${d.reason})` : '');
+        case 'sim_clock_set':
+            return `Simulation clock set to ${d.date || '?'} ${String(d.hour ?? 0).padStart(2, '0')}:${String(d.minute ?? 0).padStart(2, '0')}`;
+        case 'sim_clock_reset':
+            return `Simulation clock reset to real time`;
         case 'permission_granted':
             return `Permission granted` +
                 (d.role ? ` for role "${d.role}"` : '') +
@@ -115,7 +138,7 @@ export default function EventsPage() {
 
     useEffect(() => {
         if (autoRefresh) {
-            intervalRef.current = setInterval(load, 15000);
+            intervalRef.current = setInterval(load, 2000);
         }
         return () => clearInterval(intervalRef.current);
     }, [autoRefresh, filters]);
@@ -169,7 +192,7 @@ export default function EventsPage() {
             </div>
 
             {/* Filters */}
-            <div className="flex items-center justify-between mb-4">
+            <div className="page-toolbar">
                 <div className="filter-bar">
                     <select className="form-select" value={filters.type}
                         onChange={e => setFilters({ ...filters, type: e.target.value })}>
@@ -187,7 +210,9 @@ export default function EventsPage() {
                         </optgroup>
                         <optgroup label="Cameras">
                             <option value="camera_added">Camera Added</option>
+                            <option value="camera_updated">Camera Updated</option>
                             <option value="camera_deleted">Camera Deleted</option>
+                            <option value="face_enrolled">Face Enrolled</option>
                         </optgroup>
                         <optgroup label="Permissions">
                             <option value="permission_granted">Permission Granted</option>
@@ -215,6 +240,12 @@ export default function EventsPage() {
                             <option value="anomaly_alert">Anomaly Alert</option>
                             <option value="admin_created">Admin Created</option>
                             <option value="admin_deleted">Admin Deleted</option>
+                            <option value="admin_login">Admin Login</option>
+                            <option value="admin_login_failed">Admin Login Failed</option>
+                            <option value="door_locked">Door Locked</option>
+                            <option value="door_unlocked">Door Unlocked</option>
+                            <option value="sim_clock_set">Sim Clock Set</option>
+                            <option value="sim_clock_reset">Sim Clock Reset</option>
                         </optgroup>
                     </select>
                     <select className="form-select" value={filters.severity}
@@ -225,7 +256,7 @@ export default function EventsPage() {
                         <option value="critical">Critical</option>
                     </select>
                 </div>
-                <div className="flex gap-2">
+                <div className="page-toolbar-actions">
                     <button className={`btn ${autoRefresh ? 'btn-primary' : 'btn-secondary'} btn-sm`}
                         onClick={() => setAutoRefresh(!autoRefresh)}>
                         <RefreshCw size={14} className={autoRefresh ? 'spin' : ''} />

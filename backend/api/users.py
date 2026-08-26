@@ -139,19 +139,6 @@ async def enroll_face(user_id: str, photo: UploadFile = File(...)):
     if frame is None:
         raise HTTPException(status_code=400, detail="Could not decode image — ensure it is a valid JPEG/PNG.")
 
-    # Calculate image brightness
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    mean_brightness = gray.mean()
-    if mean_brightness < 40:
-        raise HTTPException(status_code=422, detail="Face photo is too dark. Please provide a well-lit photo.")
-    if mean_brightness > 220:
-        raise HTTPException(status_code=422, detail="Face photo is overexposed. Please reduce bright lighting.")
-
-    # Calculate image sharpness (Laplacian variance)
-    sharpness = cv2.Laplacian(gray, cv2.CV_64F).var()
-    if sharpness < 100:
-        raise HTTPException(status_code=422, detail="Face photo is too blurry. Please take a clearer picture.")
-
     pipeline = dependencies.vision_pipeline
     if pipeline is None:
         raise HTTPException(status_code=503, detail="Vision pipeline is not running.")
@@ -170,15 +157,44 @@ async def enroll_face(user_id: str, photo: UploadFile = File(...)):
     if len(faces) > 1:
         raise HTTPException(status_code=422, detail=f"{len(faces)} faces detected. Please capture only one face.")
 
+    # Quality checks on the FACE crop only — full-frame Laplacian fails on
+    # smooth walls / large backgrounds even when the face itself is usable.
+    face_crop = pipeline.face_engine.get_face_crop(frame, faces[0]["bbox"], padding=10)
+    if face_crop is None or face_crop.size == 0:
+        raise HTTPException(status_code=422, detail="Could not crop face region. Please center your face and try again.")
+    gray = cv2.cvtColor(face_crop, cv2.COLOR_BGR2GRAY)
+    mean_brightness = float(gray.mean())
+    if mean_brightness < 35:
+        raise HTTPException(status_code=422, detail="Face photo is too dark. Please provide a well-lit photo.")
+    if mean_brightness > 230:
+        raise HTTPException(status_code=422, detail="Face photo is overexposed. Please reduce bright lighting.")
+    sharpness = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    # Webcam face crops often land ~25–80; reject only truly soft/out-of-focus faces.
+    if sharpness < 20:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Face photo is too blurry (sharpness {sharpness:.0f}, need 20+). Please take a clearer picture.",
+        )
+    log.info(
+        f"Enrollment quality for {user_id}: brightness={mean_brightness:.1f}, "
+        f"sharpness={sharpness:.1f}, face_crop={face_crop.shape}"
+    )
+
     embedding: np.ndarray = faces[0]["embedding"]
     if embedding is None:
         raise HTTPException(status_code=422, detail="Could not extract embedding. Please try a different photo.")
 
     desc_list: list[float] = embedding.tolist()
 
-    # Save 512-dim descriptor to Firestore
+    # Save 512-dim descriptor to Firestore (encrypted at rest)
     blob_path = f"face_photos/{user_id}/photo.jpg"
-    UserRepository.update_face_data(user_id, desc_list, blob_path)
+    try:
+        UserRepository.update_face_data(user_id, desc_list, blob_path)
+    except ValueError as key_err:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Biometric encryption unavailable: {key_err}",
+        )
     log.info(f"Saved 512-dim face descriptor for user {user_id}")
 
     # Hot-reload pipeline database (so recognition works immediately, no restart needed)
@@ -207,6 +223,18 @@ async def enroll_face(user_id: str, photo: UploadFile = File(...)):
             blob.upload_from_string(image_bytes, content_type=photo.content_type or "image/jpeg")
     except Exception as upload_err:
         log.warning(f"Photo upload to Firebase Storage failed for {user_id}: {upload_err}")
+
+    EventRepository.create(EventCreate(
+        type=EventType.FACE_ENROLLED,
+        user_id=user_id,
+        details={
+            "name": user.name,
+            "role": user.role.value if hasattr(user.role, "value") else user.role,
+            "embedding_dim": len(desc_list),
+            "subject": "user",
+        },
+        severity=EventSeverity.INFO,
+    ))
 
     return {
         "status": "enrolled",

@@ -27,17 +27,15 @@ if sys.platform == "win32":
     except Exception:
         pass
 
-    # --- Force Python 3.11 on Windows directly ---
-    if not sys.executable.endswith("3.11\\python.exe") and ".venv" not in sys.executable:
-        if "FORCE_PY311_RESTART" not in os.environ:
-            import shutil
-            py_launcher = shutil.which("py")
-            if py_launcher:
-                print("[INFO] Re-invoking using Python 3.11 launcher...")
-                os.environ["FORCE_PY311_RESTART"] = "1"
-                # Replace the current process image to avoid nested launcher shell wrappers (quote path for spaces)
-                os.execv(py_launcher, [py_launcher, "-3.11", f'"{__file__}"'])
-                sys.exit(0)
+    # --- Re-invoke via project venv on Windows if not already using it ---
+    _project_root = os.path.dirname(os.path.abspath(__file__))
+    _venv_python = os.path.join(_project_root, ".venv", "Scripts", "python.exe")
+    if ".venv" not in sys.executable and os.path.exists(_venv_python):
+        if "FORCE_VENV_RESTART" not in os.environ:
+            print("[INFO] Re-invoking using project virtual environment...")
+            os.environ["FORCE_VENV_RESTART"] = "1"
+            os.execv(_venv_python, [_venv_python, __file__] + sys.argv[1:])
+            sys.exit(0)
 
 # ── Configuration ──────────────────────────────────────────
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -52,6 +50,7 @@ FRONTEND_PORT = 5173
 
 # Track child processes for clean shutdown
 _processes = []
+_ngrok_proc = None
 
 
 def get_venv_python():
@@ -87,9 +86,9 @@ def ensure_venv():
     """Create the virtual environment if it doesn't exist."""
     if os.path.exists(get_venv_python()):
         return
-    print("[INFO] Creating virtual environment...")
+    print("📦 Creating virtual environment...")
     subprocess.check_call([sys.executable, "-m", "venv", VENV_DIR])
-    print("   [OK] Virtual environment created")
+    print("   ✓ Virtual environment created")
 
 
 def check_python_version():
@@ -97,7 +96,7 @@ def check_python_version():
     if platform.system() == "Windows":
         v = sys.version_info
         if v.major != 3 or v.minor not in (10, 11, 12):
-            print(f"\n[WARN] WARNING: You are running Python {v.major}.{v.minor}.")
+            print(f"\n⚠️  WARNING: You are running Python {v.major}.{v.minor}.")
             print("   It is highly recommended to use Python 3.11 on Windows to avoid setup errors")
             print("   with AI libraries (insightface, openvino, etc.) needing C++ Build Tools.\n")
             time.sleep(2)  # Give them a moment to read
@@ -107,15 +106,15 @@ def ensure_requirements():
     """Install requirements only if they've changed since last install."""
     current_hash = get_requirements_hash()
     if current_hash is None:
-        print("[WARN] No requirements.txt found, skipping dependency install")
+        print("⚠️  No requirements.txt found, skipping dependency install")
         return
 
     saved_hash = get_saved_hash()
     if current_hash == saved_hash:
-        print("[OK] Dependencies up to date")
+        print("✓ Dependencies up to date")
         return
 
-    print("[INFO] Installing/updating dependencies...")
+    print("📥 Installing/updating dependencies...")
     venv_python = get_venv_python()
     
     if platform.system() == "Windows" and sys.version_info.major == 3 and sys.version_info.minor == 11:
@@ -127,54 +126,40 @@ def ensure_requirements():
                  "-q"]
             )
         except subprocess.CalledProcessError as e:
-            print(f"   [WARN] Failed to install pre-compiled insightface wheel: {e}")
+            print(f"   ⚠️  Failed to install pre-compiled insightface wheel: {e}")
 
-    # Remove CPU onnxruntime to avoid conflicts on Windows (where onnxruntime-gpu is used)
-    if platform.system() == "Windows":
-        subprocess.call([venv_python, "-m", "pip", "uninstall", "onnxruntime", "-y", "-q"])
+    # Remove CPU onnxruntime to avoid conflicts with onnxruntime-gpu
+    subprocess.call([venv_python, "-m", "pip", "uninstall", "onnxruntime", "-y", "-q"])
 
-    # On macOS (Darwin), onnxruntime-gpu is not supported. Use standard onnxruntime instead.
-    reqs_to_install = REQUIREMENTS
-    if platform.system() == "Darwin":
-        temp_reqs = os.path.join(VENV_DIR, "mac_requirements.txt")
-        with open(REQUIREMENTS, "r") as f:
-            lines = f.readlines()
-        with open(temp_reqs, "w") as f:
-            for line in lines:
-                if "onnxruntime-gpu" in line:
-                    f.write("onnxruntime==1.20.1\n")
-                else:
-                    f.write(line)
-        reqs_to_install = temp_reqs
-
-    try:
-        subprocess.check_call(
-            [venv_python, "-m", "pip", "install", "-r", reqs_to_install, "-q"],
-        )
-    except subprocess.CalledProcessError as e:
-        if platform.system() == "Darwin":
-            print("   [WARN] Direct installation failed. Attempting fallback without InsightFace...")
-            # Create a requirements file without insightface
-            fallback_reqs = os.path.join(VENV_DIR, "mac_requirements_no_insight.txt")
-            with open(reqs_to_install, "r") as f:
-                lines = f.readlines()
-            with open(fallback_reqs, "w") as f:
-                for line in lines:
-                    if "insightface" not in line:
-                        f.write(line)
-            try:
-                subprocess.check_call(
-                    [venv_python, "-m", "pip", "install", "-r", fallback_reqs, "-q"],
-                )
-                print("   [WARN] InsightFace failed to compile on this Mac due to missing compiler headers.")
-                print("          The application will start, but camera face recognition will be disabled.")
-            except subprocess.CalledProcessError:
-                raise e
-        else:
-            raise e
-
+    subprocess.check_call(
+        [venv_python, "-m", "pip", "install", "-r", REQUIREMENTS, "-q"],
+    )
     save_hash(current_hash)
-    print("   [OK] Dependencies installed")
+    print("   ✓ Dependencies installed")
+
+
+def get_lan_ipv4():
+    """Best-effort LAN IPv4 for Pico / hardware clients (not 127.0.0.1)."""
+    import socket
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.settimeout(0.3)
+        sock.connect(("8.8.8.8", 80))
+        ip = sock.getsockname()[0]
+        sock.close()
+        if ip and not ip.startswith("127."):
+            return ip
+    except Exception:
+        pass
+    try:
+        import socket as _s
+        for info in _s.getaddrinfo(_s.gethostname(), None, _s.AF_INET):
+            ip = info[4][0]
+            if ip and not ip.startswith("127."):
+                return ip
+    except Exception:
+        pass
+    return None
 
 
 def kill_port(port):
@@ -193,7 +178,7 @@ def kill_port(port):
                         os.kill(int(pid), signal.SIGKILL)
                     except ProcessLookupError:
                         pass
-            print(f"   [OK] Cleared port {port} (killed stale process)")
+            print(f"   ✓ Cleared port {port} (killed stale process)")
             time.sleep(0.5)
     except Exception:
         pass
@@ -203,7 +188,7 @@ def start_backend():
     """Launch the FastAPI backend with uvicorn."""
     kill_port(BACKEND_PORT)
     venv_python = get_venv_python()
-    print(f"[INFO] Starting backend on http://localhost:{BACKEND_PORT}")
+    print(f"🏗️  Starting backend on http://localhost:{BACKEND_PORT}")
     
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "utf-8"
@@ -215,6 +200,7 @@ def start_backend():
             "--host", BACKEND_HOST,
             "--port", str(BACKEND_PORT),
             "--reload",
+            "--reload-dir", "backend",
         ],
         cwd=PROJECT_ROOT,
         env=env,
@@ -227,7 +213,7 @@ def start_backend():
 def start_frontend():
     """Launch the Vite dev server."""
     kill_port(FRONTEND_PORT)
-    print(f"[INFO] Starting frontend on http://localhost:{FRONTEND_PORT}")
+    print(f"🌐 Starting frontend on http://localhost:{FRONTEND_PORT}")
     
     npm_cmd = "npm.cmd" if platform.system() == "Windows" else "npm"
     proc = subprocess.Popen(
@@ -239,10 +225,27 @@ def start_frontend():
     return proc
 
 
+def _ngrok_failure_hint(log_path: str) -> str:
+    """Return a short hint if ngrok.log shows a known failure."""
+    try:
+        with open(log_path, "r", encoding="utf-8", errors="replace") as f:
+            log = f.read()
+        if "not authenticated" in log or "ERR_NGROK_4018" in log:
+            return (
+                "Ngrok needs an authtoken. Run:\n"
+                "      ngrok config add-authtoken YOUR_TOKEN\n"
+                "   Get one at https://dashboard.ngrok.com/get-started/your-authtoken"
+            )
+    except Exception:
+        pass
+    return "See ngrok.log in the project root for details."
+
+
 def start_ngrok():
-    """Launch ngrok tunnel to the frontend."""
+    """Launch ngrok tunnel to the frontend (optional — failure won't stop other services)."""
+    global _ngrok_proc
     kill_port(4040)  # ngrok admin port
-    print("[INFO] Starting ngrok tunnel...")
+    print("🚀 Starting ngrok tunnel (optional)...")
     log_path = os.path.join(PROJECT_ROOT, "ngrok.log")
     log_file = open(log_path, "w")
     
@@ -258,10 +261,15 @@ def start_ngrok():
         stderr=subprocess.STDOUT,
         preexec_fn=os.setsid if os.name == 'posix' else None,
     )
-    _processes.append(proc)
+    _ngrok_proc = proc
 
     # Wait for ngrok to start and get the public URL
     for _ in range(10):
+        if proc.poll() is not None:
+            print("   ⚠️  Ngrok exited early — local dev will continue without a public URL.")
+            print(f"   {_ngrok_failure_hint(log_path)}")
+            _ngrok_proc = None
+            return None
         time.sleep(1)
         try:
             req = urllib.request.Request("http://localhost:4040/api/tunnels")
@@ -270,19 +278,28 @@ def start_ngrok():
                 tunnels = data.get("tunnels", [])
                 if tunnels:
                     url = tunnels[0]["public_url"]
-                    print(f"   [OK] Public URL: {url}")
+                    print(f"   ✓ Public URL: {url}")
                     return proc
         except Exception:
             pass
 
-    print("   [WARN] Ngrok started but couldn't fetch URL. Check http://localhost:4040")
+    if proc.poll() is not None:
+        print("   ⚠️  Ngrok exited — local dev will continue without a public URL.")
+        print(f"   {_ngrok_failure_hint(log_path)}")
+        _ngrok_proc = None
+        return None
+
+    print("   ⚠️  Ngrok started but couldn't fetch URL. Check http://localhost:4040")
     return proc
 
 
 def shutdown(signum=None, frame=None):
     """Gracefully stop all services."""
     print("\n\n🛑 Shutting down all services...")
-    for proc in reversed(_processes):
+    all_procs = list(_processes)
+    if _ngrok_proc is not None:
+        all_procs.append(_ngrok_proc)
+    for proc in reversed(all_procs):
         try:
             if os.name == 'posix':
                 os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
@@ -296,11 +313,11 @@ def shutdown(signum=None, frame=None):
             
     # Wait max 6 seconds for graceful exit
     start_wait = time.time()
-    for proc in reversed(_processes):
+    for proc in reversed(all_procs):
         while proc.poll() is None and time.time() - start_wait < 6:
             time.sleep(0.1)
 
-    for proc in reversed(_processes):
+    for proc in reversed(all_procs):
         if proc.poll() is None:
             try:
                 if os.name == 'posix':
@@ -310,7 +327,7 @@ def shutdown(signum=None, frame=None):
             except Exception:
                 pass
                 
-    print("[INFO] All services stopped. Goodbye!")
+    print("👋 All services stopped. Goodbye!")
     sys.exit(0)
 
 
@@ -344,24 +361,40 @@ if __name__ == "__main__":
 
         print()
         print("=" * 55)
-        print("  [OK] All services running!")
+        print("  ✅ All services running!")
         print(f"  Backend:  http://localhost:{BACKEND_PORT}")
         print(f"  Frontend: http://localhost:{FRONTEND_PORT}")
-        print("  Ngrok:    Check URL above")
+        lan_ip = get_lan_ipv4()
+        if lan_ip:
+            print(f"  LAN IP:   {lan_ip}  ← set this in pico_servo_control.py BACKEND_URL")
+            print(f"  Pico API: http://{lan_ip}:{BACKEND_PORT}/api/doors/hardware/state")
+        if _ngrok_proc is not None and _ngrok_proc.poll() is None:
+            print("  Ngrok:    Check URL above")
+        else:
+            print("  Ngrok:    skipped (optional — local URLs work fine)")
         print()
         print("  Press Ctrl+C to stop everything")
         print("=" * 55)
 
-        # Keep the script alive, waiting for child processes
+        ngrok_exit_warned = False
+
+        # Keep the script alive; only backend/frontend exits are fatal
         while True:
             for proc in _processes:
                 if proc.poll() is not None:
-                    print(f"\n[WARN] A service exited unexpectedly (PID {proc.pid})")
+                    print(f"\n⚠️  A service exited unexpectedly (PID {proc.pid})")
                     shutdown()
+            if (
+                not ngrok_exit_warned
+                and _ngrok_proc is not None
+                and _ngrok_proc.poll() is not None
+            ):
+                ngrok_exit_warned = True
+                print("\n⚠️  Ngrok stopped (backend and frontend still running).")
             time.sleep(1)
 
     except KeyboardInterrupt:
         shutdown()
     except subprocess.CalledProcessError as e:
-        print(f"\n[ERROR] Error: {e}")
+        print(f"\n❌ Error: {e}")
         shutdown()

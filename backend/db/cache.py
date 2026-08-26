@@ -81,5 +81,5 @@ CACHE_TTL = {
     "rooms": 600,           # Rarely change (10 minutes)
     "guests": 300,          # Moderate change frequency (5 minutes)
     "admins": 600,          # Rarely change (10 minutes)
-    "events_query": 60,     # Prevent excessive event query spam from polling (1 minute)
+    "events_query": 3,      # Short TTL so access events appear almost immediately
 }
