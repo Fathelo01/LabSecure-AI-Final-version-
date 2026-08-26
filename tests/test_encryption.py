@@ -29,8 +29,8 @@ def test_encryption_decryption_roundtrip(encryptor):
     assert decrypted == data
 
 
-def test_embedding_serialization_roundtrip(encryptor):
-    """Test numpy face embedding serialization, encryption, and deserialization."""
+def test_embedding_serialization_roundtrip_512(encryptor):
+    """Test 512-d numpy face embedding serialization, encryption, and deserialization."""
     original_embedding = np.random.randn(512).astype(np.float32)
     serialized = BiometricEncryptor.serialize_embedding(original_embedding)
     payload = encryptor.encrypt(serialized)
@@ -39,6 +39,19 @@ def test_embedding_serialization_roundtrip(encryptor):
     restored_embedding = BiometricEncryptor.deserialize_embedding(decrypted_bytes)
 
     assert restored_embedding.shape == (512,)
+    np.testing.assert_allclose(original_embedding, restored_embedding, rtol=1e-5)
+
+
+def test_embedding_serialization_roundtrip_128(encryptor):
+    """Test 128-d SFace commercial embedding serialization, encryption, and deserialization."""
+    original_embedding = np.random.randn(128).astype(np.float32)
+    serialized = BiometricEncryptor.serialize_embedding(original_embedding)
+    payload = encryptor.encrypt(serialized)
+
+    decrypted_bytes = encryptor.decrypt(payload)
+    restored_embedding = BiometricEncryptor.deserialize_embedding(decrypted_bytes)
+
+    assert restored_embedding.shape == (128,)
     np.testing.assert_allclose(original_embedding, restored_embedding, rtol=1e-5)
 
 

@@ -78,9 +78,10 @@ class VisionPipeline:
         self.face_engine = FaceEngine(
             provider=vision_cfg.get("execution_provider", "cpu"),
             detection_threshold=vision_cfg.get("detection_threshold", 0.5),
-            recognition_threshold=vision_cfg.get("recognition_threshold", 0.4),
-            model_name=vision_cfg.get("model_name", "buffalo_l"),
-            det_size=vision_cfg.get("det_size", 640),
+            recognition_threshold=vision_cfg.get("recognition_threshold", 0.38),
+            model_name=vision_cfg.get("model_name", "sface"),
+            det_size=vision_cfg.get("det_size", 320),
+            engine_type=vision_cfg.get("engine_type", "sface"),
         )
         self.liveness_detector = LivenessDetector.from_config()
 

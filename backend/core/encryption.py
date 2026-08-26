@@ -153,7 +153,10 @@ class BiometricEncryptor:
         raise TypeError(f"Expected numpy ndarray, got {type(embedding)}")
 
     @staticmethod
-    def deserialize_embedding(data: bytes, dtype="float32", dim: int = 512):
-        """Deserialize bytes back to a numpy face embedding."""
+    def deserialize_embedding(data: bytes, dtype="float32", dim: Optional[int] = None):
+        """Deserialize bytes back to a numpy face embedding (auto-detects dimension if dim is None)."""
         import numpy as np
-        return np.frombuffer(data, dtype=dtype).reshape(dim)
+        arr = np.frombuffer(data, dtype=dtype)
+        if dim is not None:
+            return arr.reshape(dim)
+        return arr

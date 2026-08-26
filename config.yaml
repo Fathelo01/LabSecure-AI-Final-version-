@@ -57,19 +57,19 @@ network:
   ping_interval_seconds: 30
   ping_timeout_seconds: 2
 
-# Vision Pipeline
+# Vision Pipeline — 100% Commercial Friendly (Apache 2.0: OpenCV YuNet + SFace)
 vision:
-  # Execution provider: "openvino" (Intel), "cuda" (NVIDIA), "cpu" (fallback), "coreml" (Apple Silicon)
-  execution_provider: "cuda"
-  model_name: "buffalo_sc"              # buffalo_sc = fast (CPU-optimised), buffalo_l = accurate (GPU)
-  det_size: 320                         # 320 = fast (CPU-friendly), approved as working well for IP cam
+  engine_type: "sface"                  # "sface" (Commercial Apache 2.0) or "insightface" (Academic)
+  execution_provider: "cpu"             # "cpu", "openvino", "cuda"
+  model_name: "sface"
+  det_size: 320                         # Fast 320x320 detection grid
   detection_threshold: 0.5
-  recognition_threshold: 0.28
+  recognition_threshold: 0.38           # SFace cosine similarity threshold
   liveness_threshold: 0.4
-  target_fps: 25                        # benchmark: JPEG@640px=2.3ms, inference=12ms — CPU is not the bottleneck
+  target_fps: 25                        # Target stream frame rate
   recognition_interval_frames: 5        # Run recognition every 5 detection cycles
-  stream_width: 640                     # Downscale output to 640px wide (2.3ms encode vs 11ms at 1280px)
-  stream_quality: 70                    # JPEG quality 70: good balance of size and visual quality
+  stream_width: 640                     # Downscale output stream for low latency
+  stream_quality: 70                    # JPEG quality 70: optimal size vs visual quality
   max_faces_per_frame: 5
 
 # Centroid Tracker
