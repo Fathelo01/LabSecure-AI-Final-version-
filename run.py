@@ -128,9 +128,6 @@ def ensure_requirements():
         except subprocess.CalledProcessError as e:
             print(f"   ⚠️  Failed to install pre-compiled insightface wheel: {e}")
 
-    # Remove CPU onnxruntime to avoid conflicts with onnxruntime-gpu
-    subprocess.call([venv_python, "-m", "pip", "uninstall", "onnxruntime", "-y", "-q"])
-
     subprocess.check_call(
         [venv_python, "-m", "pip", "install", "-r", REQUIREMENTS, "-q"],
     )
@@ -163,25 +160,37 @@ def get_lan_ipv4():
 
 
 def kill_port(port):
-    """Kill any process listening on the given port."""
-    try:
-        result = subprocess.run(
-            ["lsof", "-ti", f":{port}"],
-            capture_output=True, text=True, timeout=5,
-        )
-        pids = result.stdout.strip()
-        if pids:
-            for pid in pids.split("\n"):
-                pid = pid.strip()
-                if pid:
-                    try:
-                        os.kill(int(pid), signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-            print(f"   ✓ Cleared port {port} (killed stale process)")
-            time.sleep(0.5)
-    except Exception:
-        pass
+    """Kill any process listening on the given port (cross-platform for Windows, macOS, Linux)."""
+    if platform.system() == "Windows":
+        try:
+            output = subprocess.check_output(f"netstat -ano | findstr :{port}", shell=True, text=True, stderr=subprocess.DEVNULL)
+            for line in output.strip().split("\n"):
+                parts = line.strip().split()
+                if len(parts) >= 5 and "LISTENING" in line:
+                    pid = parts[-1]
+                    subprocess.call(["taskkill", "/F", "/PID", pid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    print(f"   ✓ Cleared port {port} on Windows (killed PID {pid})")
+        except Exception:
+            pass
+    else:
+        try:
+            result = subprocess.run(
+                ["lsof", "-ti", f":{port}"],
+                capture_output=True, text=True, timeout=5,
+            )
+            pids = result.stdout.strip()
+            if pids:
+                for pid in pids.split("\n"):
+                    pid = pid.strip()
+                    if pid:
+                        try:
+                            os.kill(int(pid), signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                print(f"   ✓ Cleared port {port} (killed stale process)")
+                time.sleep(0.5)
+        except Exception:
+            pass
 
 
 def start_backend():
