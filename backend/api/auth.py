@@ -3,6 +3,8 @@ LabSecure AI v2 — Authentication API
 Admin login, token validation, and admin account management.
 """
 
+import os
+import logging
 import jwt
 from datetime import datetime, timedelta
 from typing import Optional
@@ -14,12 +16,17 @@ from backend.db.schemas import AdminCreate, AdminModel, EventCreate, EventType, 
 from backend.db.repositories import AdminRepository, EventRepository, UserRepository
 from backend.config import get_config
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
 
 # JWT Configuration
-JWT_SECRET = get_config("security").get("jwt_secret", "DEV_SECRET_KEY_CHANGE_ME_IN_PROD")
-JWT_ALGORITHM = "HS256"
-JWT_EXPIRATION_HOURS = 24
+_sec_config = get_config("security")
+JWT_SECRET = os.environ.get("LABSECURE_JWT_SECRET") or _sec_config.get("jwt_secret", "DEV_SECRET_KEY_CHANGE_ME_IN_PROD")
+JWT_ALGORITHM = _sec_config.get("jwt_algorithm", "HS256")
+JWT_EXPIRATION_HOURS = int(_sec_config.get("jwt_expiration_hours", 24))
+
+if JWT_SECRET == "DEV_SECRET_KEY_CHANGE_ME_IN_PROD":
+    logger.warning("⚠️ Using default insecure JWT_SECRET. Set LABSECURE_JWT_SECRET environment variable for production.")
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 

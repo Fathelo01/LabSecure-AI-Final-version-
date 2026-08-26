@@ -15,12 +15,18 @@ _CONFIG_PATH = Path(__file__).parent.parent / "config.yaml"
 
 
 def _interpolate_env(value: Any) -> Any:
-    """Replace ${ENV_VAR} placeholders with environment variable values."""
+    """Replace ${ENV_VAR} or ${ENV_VAR:-default} placeholders with environment variable values."""
     if isinstance(value, str):
-        pattern = re.compile(r"\$\{(\w+)\}")
+        pattern = re.compile(r"\$\{(\w+)(?::-(.*?)|:(.*?))?\}")
         def replacer(match):
             env_var = match.group(1)
-            return os.environ.get(env_var, match.group(0))
+            default_val = match.group(2) if match.group(2) is not None else match.group(3)
+            val = os.environ.get(env_var)
+            if val is not None and val != "":
+                return val
+            if default_val is not None:
+                return default_val
+            return match.group(0)
         return pattern.sub(replacer, value)
     elif isinstance(value, dict):
         return {k: _interpolate_env(v) for k, v in value.items()}

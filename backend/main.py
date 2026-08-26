@@ -37,12 +37,18 @@ async def lifespan(app: FastAPI):
 
     # ── Seed Default Admin ─────────────────────────────────
     try:
+        import os
         from backend.db.repositories import AdminRepository
         from backend.db.schemas import AdminCreate
         admins = AdminRepository.get_all()
         if not admins:
-            logger.info("No admins found, creating default admin account (admin/admin)...")
-            AdminRepository.create(AdminCreate(username="admin", password="admin"))
+            default_user = os.environ.get("ADMIN_DEFAULT_USER", "admin")
+            default_pass = os.environ.get("ADMIN_DEFAULT_PASS", "admin")
+            logger.warning(
+                f"⚠️ No admins found. Creating initial admin account ('{default_user}'). "
+                "Change this password immediately via Admin Accounts page!"
+            )
+            AdminRepository.create(AdminCreate(username=default_user, password=default_pass))
     except Exception as e:
         logger.warning(f"Failed to check/seed default admin: {e}")
 
@@ -318,10 +324,16 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS for React dev server
+# CORS for React dev server & web clients
+cors_origins = app_config.get("cors_origins", [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+])
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://localhost:3000", "*"],
+    allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

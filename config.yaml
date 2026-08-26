@@ -7,6 +7,11 @@ app:
   debug: true
   host: "0.0.0.0"
   port: 8000
+  cors_origins:
+    - "http://localhost:5173"
+    - "http://127.0.0.1:5173"
+    - "http://localhost:3000"
+    - "http://127.0.0.1:3000"
 
 # Firebase Configuration
 firebase:
@@ -35,7 +40,7 @@ cameras:
   - id: "cam_axis_01"
     name: "Axis P1447-LE"
     type: "ip"
-    url: "rtsp://root:admin12345$_@192.168.0.90:554/axis-media/media.amp"
+    url: "${AXIS_CAM_URL:-rtsp://root:admin12345$_@192.168.0.90:554/axis-media/media.amp}"
     static_ip: "192.168.0.90"
     switch_port: 3
     enabled: true
@@ -93,3 +98,9 @@ anomaly:
 # Access Control
 access_control:
   guest_grace_period_minutes: 5     # Extra minutes after guest expiry before hard deny
+
+# Security Settings
+security:
+  jwt_secret: "${LABSECURE_JWT_SECRET:-DEV_SECRET_KEY_CHANGE_ME_IN_PROD}"
+  jwt_algorithm: "HS256"
+  jwt_expiration_hours: 24
