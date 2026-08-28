@@ -1,6 +1,6 @@
 /* DoorEntryLists.tsx — Shared attendance / visitor / unknown lists for door simulation */
 
-import { CheckCircle2, Users, UserX, Eye } from 'lucide-react';
+import { CheckCircle, Users, UserMinus, Eye } from '@phosphor-icons/react';
 import type { DoorStatus, UnknownVisitorEntry, VisitorEntry, AttendanceEntry } from '../../api/types';
 
 const thStyle: React.CSSProperties = {
@@ -110,7 +110,7 @@ export function DoorEntryLists({ door, onViewPhoto }: DoorEntryListsProps) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             {door.attendance_count > 0 && (
                 <EntrySection
-                    icon={<CheckCircle2 size={14} />}
+                    icon={<CheckCircle size={16} weight="duotone" />}
                     title="Attendance"
                     count={door.attendance_count}
                     accentColor="#22c55e"
@@ -126,7 +126,7 @@ export function DoorEntryLists({ door, onViewPhoto }: DoorEntryListsProps) {
 
             {door.visitor_count > 0 && (
                 <EntrySection
-                    icon={<Users size={14} />}
+                    icon={<Users size={16} weight="duotone" />}
                     title="Visitors (not enrolled)"
                     count={door.visitor_count}
                     accentColor="#f59e0b"
@@ -143,7 +143,7 @@ export function DoorEntryLists({ door, onViewPhoto }: DoorEntryListsProps) {
             {door.unknown_count > 0 && (
                 <div>
                     <SectionHeader
-                        icon={<UserX size={14} />}
+                        icon={<UserMinus size={16} weight="duotone" />}
                         title="Unknown Persons"
                         count={door.unknown_count}
                         accentColor="#ef4444"
@@ -189,7 +189,7 @@ export function DoorEntryLists({ door, onViewPhoto }: DoorEntryListsProps) {
                                                     background: '#ef444415', display: 'flex',
                                                     alignItems: 'center', justifyContent: 'center',
                                                 }}>
-                                                    <UserX size={16} style={{ color: '#ef4444' }} />
+                                                    <UserMinus size={18} weight="duotone" style={{ color: '#ef4444' }} />
                                                 </div>
                                             )}
                                         </td>
@@ -210,7 +210,7 @@ export function DoorEntryLists({ door, onViewPhoto }: DoorEntryListsProps) {
                                                     }}
                                                     title="View photo"
                                                 >
-                                                    <Eye size={12} />
+                                                    <Eye size={14} weight="duotone" />
                                                 </button>
                                             )}
                                         </td>

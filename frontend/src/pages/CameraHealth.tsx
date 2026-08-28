@@ -1,7 +1,10 @@
 /* CameraHealth.tsx — Camera Management with Add/Delete + Health Monitoring */
 
 import { useState, useEffect } from 'react';
-import { Camera, Wifi, WifiOff, Server, RefreshCw, Plus, Trash2, X, DoorOpen, Pencil, Eye, MoreVertical } from 'lucide-react';
+import {
+    VideoCamera, WifiHigh, WifiSlash, HardDrives, ArrowsClockwise,
+    Plus, Trash, X, Door, PencilSimple, Eye, EyeSlash, DotsThreeVertical
+} from '@phosphor-icons/react';
 import { camerasApi, roomsApi } from '../api/client';
 import { confirmDialog } from '../components/ui/ConfirmDialog';
 import { toast } from '../components/ui/Toast';
@@ -14,6 +17,7 @@ export default function CameraHealthPage() {
     const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
     const [showAddModal, setShowAddModal] = useState(false);
     const [showNvrModal, setShowNvrModal] = useState(false);
+    const [showNvrPassword, setShowNvrPassword] = useState(false);
     const [editCam, setEditCam] = useState<CameraConfig | null>(null);
     const [detailCam, setDetailCam] = useState<CameraConfig | null>(null);
     const [menuOpen, setMenuOpen] = useState<string | null>(null);
@@ -169,7 +173,7 @@ export default function CameraHealthPage() {
             {/* Header */}
             <div className="page-toolbar">
                 <div className="flex items-center gap-3">
-                    <Server size={20} style={{ color: 'var(--text-accent)' }} />
+                    <HardDrives size={22} weight="duotone" style={{ color: 'var(--text-accent)' }} />
                     <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
                         Auto-refresh every 30s
                         {lastRefresh && <span> • Last: {lastRefresh.toLocaleTimeString()}</span>}
@@ -177,13 +181,13 @@ export default function CameraHealthPage() {
                 </div>
                 <div className="flex gap-2">
                     <button className="btn btn-secondary btn-sm" onClick={load}>
-                        <RefreshCw size={14} /> Refresh
+                        <ArrowsClockwise size={14} weight="bold" /> Refresh
                     </button>
                     <button className="btn btn-secondary btn-sm" onClick={() => setShowNvrModal(true)}>
-                        <Server size={14} /> Connect NVR / DVR
+                        <HardDrives size={14} weight="duotone" /> Connect NVR / DVR
                     </button>
                     <button className="btn btn-primary btn-sm" onClick={() => setShowAddModal(true)}>
-                        <Plus size={14} /> Add Camera
+                        <Plus size={14} weight="bold" /> Add Camera
                     </button>
                 </div>
             </div>
@@ -191,7 +195,7 @@ export default function CameraHealthPage() {
             {/* No cameras message */}
             {cameras.length === 0 && (
                 <div className="card" style={{ textAlign: 'center', padding: '60px 20px' }}>
-                    <Camera size={48} style={{ color: 'var(--text-tertiary)', margin: '0 auto 16px' }} />
+                    <VideoCamera size={48} weight="duotone" style={{ color: 'var(--text-tertiary)', margin: '0 auto 16px' }} />
                     <div style={{ color: 'var(--text-secondary)', marginBottom: 8, fontWeight: 600 }}>
                         No cameras configured
                     </div>
@@ -199,7 +203,7 @@ export default function CameraHealthPage() {
                         Add a webcam or IP camera to start monitoring
                     </div>
                     <button className="btn btn-primary" onClick={() => setShowAddModal(true)}>
-                        <Plus size={16} /> Add Camera
+                        <Plus size={16} weight="bold" /> Add Camera
                     </button>
                 </div>
             )}
@@ -227,8 +231,8 @@ export default function CameraHealthPage() {
                                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                                         flexShrink: 0,
                                     }}>
-                                        {connected ? <Wifi size={20} style={{ color: 'var(--color-success)' }} /> :
-                                            <WifiOff size={20} style={{ color: 'var(--color-danger)' }} />}
+                                        {connected ? <WifiHigh size={22} weight="duotone" style={{ color: 'var(--color-success)' }} /> :
+                                            <WifiSlash size={22} weight="duotone" style={{ color: 'var(--color-danger)' }} />}
                                     </div>
                                     <div style={{ minWidth: 0 }}>
                                         <div className="health-device-name" style={{ overflow: 'visible', textOverflow: 'clip', whiteSpace: 'normal', wordBreak: 'break-word' }}>{cam.name}</div>
@@ -239,7 +243,7 @@ export default function CameraHealthPage() {
                                             const room = rooms.find(r => r.id === cam.room_id);
                                             return room ? (
                                                 <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 4 }}>
-                                                    <DoorOpen size={10} style={{ flexShrink: 0 }} /> {room.name}
+                                                    <Door size={12} weight="duotone" style={{ flexShrink: 0 }} /> {room.name}
                                                 </div>
                                             ) : null;
                                         })()}
@@ -253,21 +257,21 @@ export default function CameraHealthPage() {
                                         aria-haspopup="menu"
                                         aria-expanded={menuOpen === cam.id}
                                     >
-                                        <MoreVertical size={16} />
+                                        <DotsThreeVertical size={18} weight="bold" />
                                     </button>
                                     {menuOpen === cam.id && (
                                         <div className="card-menu" role="menu" onClick={(e) => e.stopPropagation()}>
                                             <button className="card-menu-item" role="menuitem"
                                                 onClick={() => { setMenuOpen(null); setDetailCam(cam); }}>
-                                                <Eye size={14} /> View details
+                                                <Eye size={14} weight="duotone" /> View details
                                             </button>
                                             <button className="card-menu-item" role="menuitem"
                                                 onClick={() => { setMenuOpen(null); openEditCamera(cam); }}>
-                                                <Pencil size={14} /> Edit
+                                                <PencilSimple size={14} weight="duotone" /> Edit
                                             </button>
                                             <button className="card-menu-item danger" role="menuitem"
                                                 onClick={() => { setMenuOpen(null); handleDeleteCamera(cam.id); }}>
-                                                <Trash2 size={14} /> Delete
+                                                <Trash size={14} weight="duotone" /> Delete
                                             </button>
                                         </div>
                                     )}
@@ -350,8 +354,8 @@ export default function CameraHealthPage() {
                                         background: connected ? 'var(--color-success-bg)' : 'var(--color-danger-bg)',
                                         display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
                                     }}>
-                                        {connected ? <Wifi size={18} style={{ color: 'var(--color-success)' }} /> :
-                                            <WifiOff size={18} style={{ color: 'var(--color-danger)' }} />}
+                                        {connected ? <WifiHigh size={20} weight="duotone" style={{ color: 'var(--color-success)' }} /> :
+                                            <WifiSlash size={20} weight="duotone" style={{ color: 'var(--color-danger)' }} />}
                                     </div>
                                     <h2 className="modal-title" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                         {detailCam.name}
@@ -367,31 +371,21 @@ export default function CameraHealthPage() {
                                     </span>
                                     {netHealth ? (
                                         <span className={`badge ${netHealth.reachable ? 'badge-success' : 'badge-danger'}`}>
-                                            {netHealth.reachable ? 'Network Reachable' : 'Network Down'}
+                                            Network: {netHealth.reachable ? 'Reachable' : 'Unreachable'}
                                         </span>
-                                    ) : (
-                                        <span className="badge badge-neutral">Network N/A</span>
-                                    )}
+                                    ) : null}
                                 </div>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                                    {rows.map(row => (
-                                        <div
-                                            key={row.label}
-                                            className="flex items-center justify-between gap-4"
-                                            style={{
-                                                padding: '10px 0',
-                                                borderBottom: '1px solid var(--border-secondary)',
-                                            }}
-                                        >
-                                            <span style={{ fontSize: 12, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.04em', flexShrink: 0 }}>
-                                                {row.label}
-                                            </span>
-                                            <span style={{ fontSize: 13, color: 'var(--text-primary)', textAlign: 'right', wordBreak: 'break-all' }}>
-                                                {row.value}
-                                            </span>
+                                <div className="health-details-grid">
+                                    {rows.map((r, i) => (
+                                        <div key={i} className="health-detail-item">
+                                            <div className="health-detail-label">{r.label}</div>
+                                            <div className="health-detail-value">{r.value}</div>
                                         </div>
                                     ))}
                                 </div>
+                            </div>
+                            <div className="modal-footer">
+                                <button className="btn btn-secondary" onClick={() => setDetailCam(null)}>Close</button>
                             </div>
                         </div>
                     </div>
@@ -401,7 +395,7 @@ export default function CameraHealthPage() {
             {/* Add Camera Modal */}
             {showAddModal && (
                 <div className="modal-overlay" onClick={() => setShowAddModal(false)}>
-                    <div className="modal" onClick={e => e.stopPropagation()}>
+                    <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 480 }}>
                         <div className="modal-header">
                             <h2 className="modal-title">Add Camera</h2>
                             <button className="btn btn-ghost" onClick={() => setShowAddModal(false)}><X size={18} /></button>
@@ -410,42 +404,39 @@ export default function CameraHealthPage() {
                             <div className="form-group">
                                 <label className="form-label">Camera Name</label>
                                 <input className="form-input" value={newCam.name}
-                                    onChange={e => setNewCam({ ...newCam, name: e.target.value })}
-                                    placeholder="e.g. Lab Entrance Camera" />
+                                    onChange={e => setNewCam({ ...newCam, name: e.target.value })} placeholder="e.g. Front Door Camera" />
                             </div>
                             <div className="form-group">
-                                <label className="form-label">Type</label>
+                                <label className="form-label">Camera Type</label>
                                 <select className="form-select" value={newCam.type}
                                     onChange={e => setNewCam({ ...newCam, type: e.target.value as 'ip' | 'webcam' })}>
-                                    <option value="webcam">Webcam (Local Device)</option>
-                                    <option value="ip">IP Camera (RTSP/Network)</option>
+                                    <option value="webcam">Local Webcam</option>
+                                    <option value="ip">IP Camera (RTSP)</option>
                                 </select>
                             </div>
                             {newCam.type === 'ip' && (
                                 <div className="form-group">
-                                    <label className="form-label">RTSP URL</label>
+                                    <label className="form-label">RTSP URL or IP Address</label>
                                     <input className="form-input" value={newCam.ip}
                                         onChange={e => setNewCam({ ...newCam, ip: e.target.value })}
-                                        placeholder="rtsp://user:pass@192.168.1.101:554/stream1" />
-                                    <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4 }}>
-                                        Full RTSP URL with credentials. A bare IP (e.g. 192.168.1.101) will use port 554/stream1.
-                                    </div>
+                                        placeholder="rtsp://admin:pass@192.168.1.100:554/stream1" />
                                 </div>
                             )}
                             <div className="form-group">
-                                <label className="form-label">Room</label>
+                                <label className="form-label">Assign to Room</label>
                                 <select className="form-select" value={newCam.room_id}
                                     onChange={e => setNewCam({ ...newCam, room_id: e.target.value })}>
-                                    <option value="">No room assigned</option>
-                                    {rooms.map(r => <option key={r.id} value={r.id}>{r.name}{r.floor ? ` (${r.floor})` : ''}</option>)}
+                                    <option value="">No Room (Unassigned)</option>
+                                    {rooms.map(r => (
+                                        <option key={r.id} value={r.id}>{r.name} {r.floor ? `(Floor ${r.floor})` : ''}</option>
+                                    ))}
                                 </select>
                             </div>
                         </div>
                         <div className="modal-footer">
                             <button className="btn btn-secondary" onClick={() => setShowAddModal(false)}>Cancel</button>
-                            <button className="btn btn-primary" onClick={handleAddCamera}
-                                disabled={!newCam.name.trim()}>
-                                <Plus size={16} /> Add Camera
+                            <button className="btn btn-primary" onClick={handleAddCamera}>
+                                <Plus size={16} weight="bold" /> Add Camera
                             </button>
                         </div>
                     </div>
@@ -504,7 +495,7 @@ export default function CameraHealthPage() {
                     <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 720 }}>
                         <div className="modal-header">
                             <div className="flex items-center gap-2">
-                                <Server size={20} style={{ color: 'var(--text-accent)' }} />
+                                <HardDrives size={22} weight="duotone" style={{ color: 'var(--text-accent)' }} />
                                 <h2 className="modal-title">Connect NVR / DVR System</h2>
                             </div>
                             <button className="btn btn-ghost" onClick={() => setShowNvrModal(false)}><X size={18} /></button>
@@ -551,9 +542,38 @@ export default function CameraHealthPage() {
                                 </div>
                                 <div className="form-group">
                                     <label className="form-label">NVR Password</label>
-                                    <input className="form-input" type="password" value={nvrForm.password}
-                                        onChange={e => setNvrForm({ ...nvrForm, password: e.target.value })}
-                                        placeholder="••••••••" />
+                                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                                        <input
+                                            className="form-input"
+                                            type={showNvrPassword ? 'text' : 'password'}
+                                            style={{ paddingRight: 40 }}
+                                            value={nvrForm.password}
+                                            onChange={e => setNvrForm({ ...nvrForm, password: e.target.value })}
+                                            placeholder="••••••••"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowNvrPassword(prev => !prev)}
+                                            title={showNvrPassword ? 'Hide password' : 'Show password'}
+                                            aria-label={showNvrPassword ? 'Hide password' : 'Show password'}
+                                            style={{
+                                                position: 'absolute',
+                                                right: 10,
+                                                top: '50%',
+                                                transform: 'translateY(-50%)',
+                                                background: 'transparent',
+                                                border: 'none',
+                                                color: 'var(--text-tertiary)',
+                                                cursor: 'pointer',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                padding: 4,
+                                            }}
+                                        >
+                                            {showNvrPassword ? <EyeSlash size={18} weight="duotone" /> : <Eye size={18} weight="duotone" />}
+                                        </button>
+                                    </div>
                                 </div>
                                 <div className="form-group">
                                     <label className="form-label">Channels to Scan</label>
@@ -577,7 +597,7 @@ export default function CameraHealthPage() {
                             </div>
 
                             <button className="btn btn-secondary" onClick={handleProbeNvr} disabled={nvrScanning} style={{ width: '100%', marginBottom: 16 }}>
-                                {nvrScanning ? <RefreshCw size={14} className="spin" /> : <RefreshCw size={14} />}
+                                {nvrScanning ? <ArrowsClockwise size={16} weight="bold" className="spin" /> : <ArrowsClockwise size={16} weight="bold" />}
                                 {nvrScanning ? 'Scanning NVR Channels...' : 'Scan & Probe NVR Channels'}
                             </button>
 

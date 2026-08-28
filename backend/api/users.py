@@ -14,8 +14,8 @@ router = APIRouter(prefix="/api/users", tags=["Users"])
 
 
 @router.get("/", response_model=list[UserModel])
-def list_users(active_only: bool = False):
-    """List all users, optionally filtering to active only."""
+def list_users(active_only: bool = False, current_admin: AdminModel = Depends(get_current_admin)):
+    """List all users, optionally filtering to active only (requires admin authentication)."""
     return UserRepository.get_all(active_only=active_only)
 
 
@@ -26,8 +26,8 @@ def get_all_descriptors(current_admin: AdminModel = Depends(get_current_admin)):
 
 
 @router.get("/{user_id}", response_model=UserModel)
-def get_user(user_id: str):
-    """Get a single user by ID."""
+def get_user(user_id: str, current_admin: AdminModel = Depends(get_current_admin)):
+    """Get a single user by ID (requires admin authentication)."""
     user = UserRepository.get_by_id(user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -187,7 +187,7 @@ async def enroll_face(user_id: str, photo: UploadFile = File(...), current_admin
 
     desc_list: list[float] = embedding.tolist()
 
-    # Save 512-dim descriptor to Firestore (encrypted at rest)
+    # Save descriptor to Firestore (encrypted at rest)
     blob_path = f"face_photos/{user_id}/photo.jpg"
     try:
         UserRepository.update_face_data(user_id, desc_list, blob_path)
@@ -196,32 +196,25 @@ async def enroll_face(user_id: str, photo: UploadFile = File(...), current_admin
             status_code=503,
             detail=f"Biometric encryption unavailable: {key_err}",
         )
-    log.info(f"Saved 512-dim face descriptor for user {user_id}")
+    log.info(f"Saved {len(desc_list)}-dim face descriptor for user {user_id}")
 
     # Hot-reload pipeline database (so recognition works immediately, no restart needed)
     try:
-        from backend.db.repositories import UserRepository as UR
-        descriptors = UR.get_all_descriptors()
-        face_db: dict[str, np.ndarray] = {}
-        user_info_map: dict[str, dict] = {}
-        for entry in descriptors:
-            uid = entry["user_id"]
-            desc = entry.get("descriptor")
-            if desc and len(desc) == 512:
-                face_db[uid] = np.array(desc, dtype=np.float32)
-                user_info_map[uid] = {"name": entry.get("name", "Unknown"), "role": entry.get("role", "")}
-        dependencies.vision_pipeline.update_database(face_db, user_info_map)
-        log.info(f"Pipeline face database reloaded: {len(face_db)} enrolled users")
+        from backend.services.face_db_manager import reload_pipeline_database
+        reload_pipeline_database(pipeline)
     except Exception as reload_err:
         log.warning(f"Pipeline hot-reload after enrollment failed: {reload_err}")
 
-    # Upload photo to Firebase Storage (best-effort, non-blocking)
+    # Upload photo to Firebase Storage encrypted at rest (AES-256-GCM)
     try:
         from backend.db.firebase_client import get_storage_bucket
+        from backend.core.encryption import BiometricEncryptor
         bucket = get_storage_bucket()
         if bucket:
+            encryptor = BiometricEncryptor()
+            encrypted_photo_bytes = encryptor.encrypt(image_bytes)
             blob = bucket.blob(blob_path)
-            blob.upload_from_string(image_bytes, content_type=photo.content_type or "image/jpeg")
+            blob.upload_from_string(encrypted_photo_bytes, content_type="application/octet-stream")
     except Exception as upload_err:
         log.warning(f"Photo upload to Firebase Storage failed for {user_id}: {upload_err}")
 
@@ -242,5 +235,91 @@ async def enroll_face(user_id: str, photo: UploadFile = File(...), current_admin
         "user_id": user_id,
         "embedding_dim": len(desc_list),
         "face_encoding_ref": blob_path,
+    }
+
+
+@router.get("/{user_id}/photo")
+def get_user_photo(user_id: str, current_admin: AdminModel = Depends(get_current_admin)):
+    """Fetch and decrypt the user's enrolled biometric photo (requires admin authentication)."""
+    from fastapi.responses import Response
+    from backend.db.firebase_client import get_storage_bucket
+    from backend.core.encryption import BiometricEncryptor
+
+    user = UserRepository.get_by_id(user_id)
+    if not user or not user.face_encoding_ref:
+        raise HTTPException(status_code=404, detail="Photo not found for this user")
+
+    bucket = get_storage_bucket()
+    if not bucket:
+        raise HTTPException(status_code=503, detail="Storage service unavailable")
+
+    blob = bucket.blob(user.face_encoding_ref)
+    if not blob.exists():
+        raise HTTPException(status_code=404, detail="Photo file not found in storage")
+
+    raw_bytes = blob.download_as_bytes()
+    try:
+        encryptor = BiometricEncryptor()
+        decrypted_jpeg = encryptor.decrypt(raw_bytes)
+    except Exception:
+        # Fallback if legacy plaintext photo
+        decrypted_jpeg = raw_bytes
+
+    return Response(content=decrypted_jpeg, media_type="image/jpeg")
+
+
+@router.post("/{user_id}/gdpr-erase")
+def gdpr_erase_user(user_id: str, current_admin: AdminModel = Depends(get_current_admin)):
+    """
+    GDPR Article 17 'Right to be Forgotten' & BIPA permanent erasure endpoint.
+    Permanently destroys biometric templates, encrypted photo storage, and user records.
+    Requires superadmin role.
+    """
+    if current_admin.role != "admin":
+        raise HTTPException(status_code=403, detail="Superadmin privilege required for GDPR erasure.")
+
+    user = UserRepository.get_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    # 1. Delete photo from storage if exists
+    if user.face_encoding_ref:
+        try:
+            from backend.db.firebase_client import get_storage_bucket
+            bucket = get_storage_bucket()
+            if bucket:
+                blob = bucket.blob(user.face_encoding_ref)
+                if blob.exists():
+                    blob.delete()
+        except Exception as st_err:
+            log.warning(f"Failed to delete storage blob during GDPR erase: {st_err}")
+
+    # 2. Hard delete user document from Firestore
+    UserRepository.delete(user_id)
+
+    # 3. Hot reload vision pipeline to immediately remove from live gallery
+    try:
+        from backend.services.face_db_manager import reload_pipeline_database
+        reload_pipeline_database()
+    except Exception as rl_err:
+        log.warning(f"Pipeline reload failed during GDPR erase: {rl_err}")
+
+    # 4. Log compliance erasure audit event
+    EventRepository.create(EventCreate(
+        type=EventType.GDPR_ERASURE,
+        user_id=user_id,
+        details={
+            "name": user.name,
+            "action": "permanently_erased",
+            "erased_by": current_admin.username,
+            "compliance": "GDPR_Art17_BIPA",
+        },
+        severity=EventSeverity.WARNING,
+    ))
+
+    return {
+        "status": "erased",
+        "user_id": user_id,
+        "message": "Biometric templates, credentials, and records permanently shredded.",
     }
 

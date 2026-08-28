@@ -1,7 +1,7 @@
 /* AdminsPage.tsx — Admin & Teacher Account Management */
 
 import { useState, useEffect } from 'react';
-import { Shield, Plus, Trash2, X, Loader2, GraduationCap } from 'lucide-react';
+import { ShieldCheck, Plus, Trash, X, CircleNotch, GraduationCap, Eye, EyeSlash } from '@phosphor-icons/react';
 import { authApi, usersApi } from '../api/client';
 import { confirmDialog } from '../components/ui/ConfirmDialog';
 import { toast } from '../components/ui/Toast';
@@ -14,6 +14,7 @@ export default function AdminsPage() {
     const [showModal, setShowModal] = useState(false);
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
+    const [showPassword, setShowPassword] = useState(false);
     const [role, setRole] = useState('admin');
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -79,7 +80,7 @@ export default function AdminsPage() {
     if (loading) {
         return (
             <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}>
-                <Loader2 className="spin" size={32} style={{ color: 'var(--color-primary)' }} />
+                <CircleNotch className="spin" size={32} style={{ color: 'var(--color-primary)' }} />
             </div>
         );
     }
@@ -114,11 +115,11 @@ export default function AdminsPage() {
                                     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                                         <div style={{
                                             width: 32, height: 32, borderRadius: 8,
-                                            background: admin.role === 'teacher' ? 'rgba(245, 158, 11, 0.15)' : 'var(--color-primary-bg)',
-                                            color: admin.role === 'teacher' ? '#f59e0b' : 'var(--color-primary)',
+                                            background: admin.role === 'teacher' ? 'rgba(245, 158, 11, 0.1)' : 'var(--color-primary-bg)',
+                                            color: admin.role === 'teacher' ? 'var(--color-warning)' : 'var(--color-primary)',
                                             display: 'flex', alignItems: 'center', justifyContent: 'center',
                                         }}>
-                                            {admin.role === 'teacher' ? <GraduationCap size={16} /> : <Shield size={16} />}
+                                            {admin.role === 'teacher' ? <GraduationCap size={18} weight="duotone" /> : <ShieldCheck size={18} weight="duotone" />}
                                         </div>
                                         <div style={{ minWidth: 0 }}>
                                             <div style={{ fontWeight: 500, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{admin.username}</div>
@@ -139,7 +140,7 @@ export default function AdminsPage() {
                                 <td>
                                     <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                                         <button className="btn btn-ghost" style={{ color: 'var(--color-danger)' }} onClick={() => handleDelete(admin.id)}>
-                                            <Trash2 size={16} />
+                                            <Trash size={16} weight="duotone" />
                                         </button>
                                     </div>
                                 </td>
@@ -181,7 +182,7 @@ export default function AdminsPage() {
                                             onClick={() => { setRole('admin'); setUsername(''); }}
                                             style={{ flex: 1 }}
                                         >
-                                            <Shield size={16} /> Admin
+                                            <ShieldCheck size={18} weight="duotone" /> Admin
                                         </button>
                                         <button
                                             type="button"
@@ -189,7 +190,7 @@ export default function AdminsPage() {
                                             onClick={() => { setRole('teacher'); setUsername(''); }}
                                             style={{ flex: 1 }}
                                         >
-                                            <GraduationCap size={16} /> Teacher
+                                            <GraduationCap size={18} weight="duotone" /> Teacher
                                         </button>
                                     </div>
                                     <div style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 6 }}>
@@ -231,21 +232,46 @@ export default function AdminsPage() {
                                 )}
                                 <div className="form-group">
                                     <label className="form-label">Password</label>
-                                    <input
-                                        type="password"
-                                        className="form-input"
-                                        placeholder="Secure password"
-                                        value={password}
-                                        onChange={e => setPassword(e.target.value)}
-                                        required
-                                        minLength={5}
-                                    />
+                                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                                        <input
+                                            type={showPassword ? 'text' : 'password'}
+                                            className="form-input"
+                                            style={{ paddingRight: 40 }}
+                                            placeholder="Secure password"
+                                            value={password}
+                                            onChange={e => setPassword(e.target.value)}
+                                            required
+                                            minLength={5}
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowPassword(prev => !prev)}
+                                            title={showPassword ? 'Hide password' : 'Show password'}
+                                            aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                            style={{
+                                                position: 'absolute',
+                                                right: 10,
+                                                top: '50%',
+                                                transform: 'translateY(-50%)',
+                                                background: 'transparent',
+                                                border: 'none',
+                                                color: 'var(--text-tertiary)',
+                                                cursor: 'pointer',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                padding: 4,
+                                            }}
+                                        >
+                                            {showPassword ? <EyeSlash size={18} weight="duotone" /> : <Eye size={18} weight="duotone" />}
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                             <div className="modal-footer">
                                 <button type="button" className="btn btn-secondary" onClick={() => setShowModal(false)}>Cancel</button>
                                 <button type="submit" className="btn btn-primary" disabled={submitting}>
-                                    {submitting ? <Loader2 size={16} className="spin" /> : `Create ${role === 'teacher' ? 'Teacher' : 'Admin'}`}
+                                    {submitting ? <CircleNotch size={16} className="spin" /> : `Create ${role === 'teacher' ? 'Teacher' : 'Admin'}`}
                                 </button>
                             </div>
                         </form>

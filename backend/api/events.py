@@ -3,13 +3,14 @@ LabSecure AI v2 — Event Log API
 Query and stream system events with filtering and pagination.
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Depends
 
-from backend.db.schemas import EventModel
+from backend.db.schemas import EventModel, AdminModel
 from backend.db.repositories import EventRepository
+from backend.api.auth import get_current_admin
 
 router = APIRouter(prefix="/api/events", tags=["Events"])
 
@@ -24,9 +25,10 @@ def list_events(
     to_time: Optional[datetime] = Query(None, alias="to", description="To timestamp (ISO 8601)"),
     limit: int = Query(100, ge=1, le=500, description="Max results"),
     offset: int = Query(0, ge=0, description="Pagination offset"),
+    current_admin: AdminModel = Depends(get_current_admin),
 ):
     """
-    Query system events with optional filters.
+    Query system events with optional filters (requires admin authentication).
     Results are ordered by timestamp descending (newest first).
     """
     return EventRepository.query(
@@ -52,8 +54,9 @@ def list_event_types():
 def event_stats(
     from_time: Optional[datetime] = Query(None, alias="from"),
     to_time: Optional[datetime] = Query(None, alias="to"),
+    current_admin: AdminModel = Depends(get_current_admin),
 ):
-    """Get event count statistics by type and severity."""
+    """Get event count statistics by type and severity (requires admin authentication)."""
     events = EventRepository.query(from_time=from_time, to_time=to_time, limit=500)
 
     type_counts: dict[str, int] = {}
@@ -77,10 +80,11 @@ def export_events(
     severity: Optional[str] = Query(None, description="Filter by severity"),
     from_time: Optional[datetime] = Query(None, alias="from"),
     to_time: Optional[datetime] = Query(None, alias="to"),
+    current_admin: AdminModel = Depends(get_current_admin),
 ):
     """
     Export audit events for compliance reporting (CSV or JSON format).
-    Suitable for BIPA, GDPR, FERPA, and institutional security audits.
+    Requires administrator authentication.
     """
     import csv
     import io
@@ -95,7 +99,7 @@ def export_events(
         limit=1000,
     )
 
-    now_str = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    now_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
 
     if format.lower() == "json":
         json_data = [e.model_dump(mode="json") for e in events]

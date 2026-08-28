@@ -15,14 +15,14 @@ router = APIRouter(prefix="/api/rooms", tags=["Rooms"])
 # ── CRUD ──────────────────────────────────────────────
 
 @router.get("/", response_model=list[RoomModel])
-def list_rooms():
-    """List all rooms."""
+def list_rooms(current_admin: AdminModel = Depends(get_current_admin)):
+    """List all rooms (requires admin authentication)."""
     return RoomRepository.get_all()
 
 
 @router.get("/{room_id}", response_model=RoomModel)
-def get_room(room_id: str):
-    """Get a single room by ID."""
+def get_room(room_id: str, current_admin: AdminModel = Depends(get_current_admin)):
+    """Get a single room by ID (requires admin authentication)."""
     room = RoomRepository.get_by_id(room_id)
     if not room:
         raise HTTPException(status_code=404, detail="Room not found")

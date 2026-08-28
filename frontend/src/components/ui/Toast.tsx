@@ -3,7 +3,7 @@
    Mount <ToastHost /> once at the app root. */
 
 import { useEffect, useState } from 'react';
-import { CheckCircle, AlertCircle, Info, X } from 'lucide-react';
+import { CheckCircle, WarningCircle, Info, X } from '@phosphor-icons/react';
 
 type ToastType = 'success' | 'error' | 'info';
 type ToastItem = { id: number; type: ToastType; message: string };
@@ -21,9 +21,9 @@ export const toast = {
     info: (message: string) => emit('info', message),
 };
 
-const ICONS: Record<ToastType, typeof CheckCircle> = {
+const ICONS: Record<ToastType, any> = {
     success: CheckCircle,
-    error: AlertCircle,
+    error: WarningCircle,
     info: Info,
 };
 

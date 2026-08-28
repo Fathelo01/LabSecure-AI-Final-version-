@@ -1,11 +1,12 @@
 /* DoorRoomPage.tsx — Per-room door simulation with live camera feed */
 
 import { useState, useEffect, useCallback } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import {
-    Lock, Unlock, DoorOpen, ArrowLeft, CheckCircle2, XCircle,
-    AlertTriangle, Timer, CalendarDays, ScanLine, UserX, Camera,
-} from 'lucide-react';
+    LockKey, LockKeyOpen, Door, ArrowLeft, CheckCircle, XCircle,
+    WarningOctagon, Timer, CalendarCheck, Scan, UserMinus, VideoCamera,
+    CircleNotch
+} from '@phosphor-icons/react';
 import { doorsApi, camerasApi } from '../api/client';
 import { toast } from '../components/ui/Toast';
 import CameraFeed from '../components/CameraFeed';
@@ -62,15 +63,15 @@ export default function DoorRoomPage() {
             const res = await doorsApi.knock(roomId);
             setKnockResult(res);
             await refresh();
-        } catch (err: any) {
-            setKnockResult({
-                granted: false,
-                message: err?.response?.data?.detail || 'Error',
-                reason: 'error',
-            });
+            if (res.granted) {
+                toast.success(res.message);
+            } else {
+                toast.error(res.message);
+            }
+        } catch {
+            toast.error('Failed to simulate door knob turn');
         }
         setActionLoading(false);
-        setTimeout(() => setKnockResult(null), 8000);
     };
 
     const handleScan = async () => {
@@ -79,39 +80,22 @@ export default function DoorRoomPage() {
         setScanMsg(null);
         try {
             const res = await doorsApi.scan(roomId);
-            setScanMsg(
-                res.scanned === 0
-                    ? 'No faces detected in camera view'
-                    : `Scanned ${res.scanned} face${res.scanned !== 1 ? 's' : ''}`,
-            );
+            const msg = res.scanned === 0
+                ? 'No faces detected in camera view'
+                : `Scanned ${res.scanned} face${res.scanned !== 1 ? 's' : ''}`;
+            setScanMsg(msg);
             await refresh();
-        } catch (err: any) {
-            setScanMsg(err?.response?.data?.detail || 'Scan error');
+            toast.info(msg);
+        } catch {
+            toast.error('Failed to trigger scan');
         }
         setActionLoading(false);
-        setTimeout(() => setScanMsg(null), 5000);
     };
 
-    if (!roomId) {
+    if (loading || !door) {
         return (
             <div style={{ textAlign: 'center', padding: 60, color: 'var(--text-secondary)' }}>
-                Invalid room. <Link to="/doors">Back to doors</Link>
-            </div>
-        );
-    }
-
-    if (loading) {
-        return (
-            <div style={{ display: 'flex', justifyContent: 'center', padding: 60, color: 'var(--text-secondary)' }}>
-                Loading room…
-            </div>
-        );
-    }
-
-    if (!door) {
-        return (
-            <div style={{ textAlign: 'center', padding: 60, color: 'var(--text-secondary)' }}>
-                Room not found. <Link to="/doors">Back to doors</Link>
+                <CircleNotch size={24} className="spin" style={{ marginRight: 8 }} /> Loading door status…
             </div>
         );
     }
@@ -126,7 +110,7 @@ export default function DoorRoomPage() {
                 onClick={() => navigate('/doors')}
                 style={{ marginBottom: 16, display: 'inline-flex', alignItems: 'center', gap: 6 }}
             >
-                <ArrowLeft size={16} /> Back to Door Simulation
+                <ArrowLeft size={16} weight="bold" /> Back to Door Simulation
             </button>
 
             {/* Room header */}
@@ -139,8 +123,8 @@ export default function DoorRoomPage() {
             }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: '1 1 auto' }}>
                     {door.locked
-                        ? <Lock size={28} style={{ color: '#ef4444', flexShrink: 0 }} />
-                        : <Unlock size={28} style={{ color: '#22c55e', flexShrink: 0 }} />
+                        ? <LockKey size={28} weight="duotone" style={{ color: '#ef4444', flexShrink: 0 }} />
+                        : <LockKeyOpen size={28} weight="duotone" style={{ color: '#22c55e', flexShrink: 0 }} />
                     }
                     <div style={{ minWidth: 0 }}>
                         <h1 className="door-room-title" style={{ fontSize: 22, fontWeight: 700, color: '#fff', margin: 0 }}>
@@ -167,7 +151,7 @@ export default function DoorRoomPage() {
                             background: 'rgba(255,255,255,0.1)', color: '#cbd5e1',
                             display: 'flex', alignItems: 'center', gap: 4,
                         }}>
-                            <CalendarDays size={11} />
+                            <CalendarCheck size={12} weight="duotone" />
                             {door.active_schedule.name} ({door.active_schedule.start_time}–{door.active_schedule.end_time})
                         </div>
                     )}
@@ -178,7 +162,7 @@ export default function DoorRoomPage() {
                 {/* Camera feed */}
                 <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                        <Camera size={18} style={{ color: 'var(--color-primary)' }} />
+                        <VideoCamera size={20} weight="duotone" style={{ color: 'var(--color-primary)' }} />
                         <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0, color: 'var(--text-main)' }}>
                             Room Camera
                         </h2>
@@ -193,7 +177,7 @@ export default function DoorRoomPage() {
                                     padding: '8px 12px', borderRadius: 8,
                                     background: '#f59e0b15', border: '1px solid #f59e0b33',
                                 }}>
-                                    <AlertTriangle size={14} />
+                                    <WarningOctagon size={16} weight="duotone" />
                                     No camera assigned to this room — showing {roomCamera.name}
                                 </div>
                             )}
@@ -201,7 +185,7 @@ export default function DoorRoomPage() {
                         </>
                     ) : (
                         <div className="card" style={{ textAlign: 'center', padding: '60px 20px' }}>
-                            <Camera size={40} style={{ color: 'var(--text-tertiary)', marginBottom: 12 }} />
+                            <VideoCamera size={44} weight="duotone" style={{ color: 'var(--text-tertiary)', marginBottom: 12 }} />
                             <div style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>
                                 No camera available
                             </div>
@@ -222,7 +206,7 @@ export default function DoorRoomPage() {
                             fontSize: 12, color: '#f59e0b', marginBottom: 14,
                             display: 'flex', alignItems: 'center', gap: 6,
                         }}>
-                            <Timer size={13} />
+                            <Timer size={14} weight="duotone" />
                             Auto-locks at {door.auto_lock_at}
                         </div>
                     )}
@@ -232,7 +216,7 @@ export default function DoorRoomPage() {
                             fontSize: 12, color: 'var(--text-tertiary)', marginBottom: 14,
                             display: 'flex', alignItems: 'center', gap: 6,
                         }}>
-                            <AlertTriangle size={13} />
+                            <WarningOctagon size={14} weight="duotone" />
                             No active schedule — set the simulation clock on the doors page
                         </div>
                     )}
@@ -246,7 +230,7 @@ export default function DoorRoomPage() {
                         >
                             {actionLoading
                                 ? <>Checking…</>
-                                : <><DoorOpen size={16} /> Turn Knob</>
+                                : <><Door size={18} weight="duotone" /> Turn Knob</>
                             }
                         </button>
 
@@ -262,7 +246,7 @@ export default function DoorRoomPage() {
                             >
                                 {actionLoading
                                     ? <>Scanning…</>
-                                    : <><ScanLine size={16} /> Push Door Open</>
+                                    : <><Scan size={18} weight="duotone" /> Push Door Open</>
                                 }
                             </button>
                         )}
@@ -276,7 +260,7 @@ export default function DoorRoomPage() {
                             border: `1px solid ${knockResult.granted ? '#22c55e33' : '#ef444433'}`,
                             display: 'flex', alignItems: 'center', gap: 8,
                         }}>
-                            {knockResult.granted ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
+                            {knockResult.granted ? <CheckCircle size={18} weight="duotone" /> : <XCircle size={18} weight="duotone" />}
                             {knockResult.message}
                         </div>
                     )}
@@ -321,7 +305,7 @@ export default function DoorRoomPage() {
                     >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
                             <span style={{ fontWeight: 600, color: '#ef4444', display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <UserX size={16} /> {photoModal.name}
+                                <UserMinus size={18} weight="duotone" /> {photoModal.name}
                             </span>
                             <button
                                 onClick={() => setPhotoModal(null)}

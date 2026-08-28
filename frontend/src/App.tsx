@@ -3,15 +3,18 @@
 import { BrowserRouter, Routes, Route, NavLink, useLocation, Navigate, useNavigate } from 'react-router-dom';
 import { useState, useEffect, useCallback } from 'react';
 import {
-    LayoutDashboard, Users, Calendar, Shield, ScrollText,
-    UserPlus, Camera, AlertTriangle, ShieldAlert, DoorOpen, Lock, Menu
-} from 'lucide-react';
+    SquaresFour, VideoCamera, LockSimpleOpen, Scroll, Pulse,
+    Door, UsersThree, CalendarCheck, Key, UserPlus,
+    WarningOctagon, UserGear, List, LockKey, X
+} from '@phosphor-icons/react';
+import { IconContext } from '@phosphor-icons/react';
 import { emergencyApi } from './api/client';
 import { MOCK_ENABLED } from './api/mock';
 import { ConfirmHost, confirmDialog } from './components/ui/ConfirmDialog';
 import { ToastHost } from './components/ui/Toast';
 import { clearSession, getStoredRole, isSessionValid } from './api/authSession';
 import type { SystemState } from './api/types';
+import { ThemeToggle, applyTheme } from './components/ThemeToggle';
 
 import {
     Dashboard, InsightsDashboard, UsersPage, SchedulePage, PermissionsPage,
@@ -40,26 +43,26 @@ const TEACHER_ALLOWED_PATHS = ['/schedule'];
 const navItems = [
     {
         section: 'Monitoring', items: [
-            { path: '/', label: 'Dashboard', icon: LayoutDashboard },
-            { path: '/feed', label: 'Camera Feed', icon: Camera },
-            { path: '/doors', label: 'Door Simulation', icon: Lock },
-            { path: '/events', label: 'Event Log', icon: ScrollText },
-            { path: '/cameras', label: 'Camera Health', icon: Camera },
+            { path: '/', label: 'Dashboard', icon: SquaresFour },
+            { path: '/feed', label: 'Camera Feed', icon: VideoCamera },
+            { path: '/doors', label: 'Door Simulation', icon: LockSimpleOpen },
+            { path: '/events', label: 'Event Log', icon: Scroll },
+            { path: '/cameras', label: 'Camera Health', icon: Pulse },
         ]
     },
     {
         section: 'Management', items: [
-            { path: '/rooms', label: 'Rooms', icon: DoorOpen },
-            { path: '/users', label: 'Users', icon: Users },
-            { path: '/schedule', label: 'Schedules', icon: Calendar },
-            { path: '/permissions', label: 'Permissions', icon: Shield },
+            { path: '/rooms', label: 'Rooms', icon: Door },
+            { path: '/users', label: 'Users', icon: UsersThree },
+            { path: '/schedule', label: 'Schedules', icon: CalendarCheck },
+            { path: '/permissions', label: 'Permissions', icon: Key },
             { path: '/guests', label: 'Guest Access', icon: UserPlus },
         ]
     },
     {
         section: 'System', items: [
-            { path: '/emergency', label: 'Emergency Control', icon: ShieldAlert },
-            { path: '/admins', label: 'Admin Accounts', icon: Shield },
+            { path: '/emergency', label: 'Emergency Control', icon: WarningOctagon },
+            { path: '/admins', label: 'Admin Accounts', icon: UserGear },
         ]
     },
 ];
@@ -76,7 +79,7 @@ function AccessRestricted() {
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 marginBottom: 24,
             }}>
-                <Lock size={36} />
+                <LockKey size={36} />
             </div>
             <h2 style={{ margin: '0 0 8px', color: 'var(--text-main)', fontSize: 22 }}>
                 Access Restricted
@@ -96,8 +99,14 @@ function Sidebar({ role, isOpen, onClose }: { role: UserRole; isOpen: boolean; o
                 <div className="sidebar-logo">LS</div>
                 <div style={{ flex: 1 }}>
                     <div className="sidebar-title">LabSecure AI</div>
-                    <div className="sidebar-subtitle">v2.0 — Telematics Lab</div>
                 </div>
+                <button
+                    className="menu-close-btn"
+                    onClick={onClose}
+                    aria-label="Close menu"
+                >
+                    <X size={20} />
+                </button>
             </div>
             <nav className="sidebar-nav">
                 {navItems.map(section => {
@@ -116,7 +125,7 @@ function Sidebar({ role, isOpen, onClose }: { role: UserRole; isOpen: boolean; o
                                     className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
                                     onClick={onClose}
                                 >
-                                    <item.icon />
+                                    <item.icon size={20} />
                                     {item.label}
                                 </NavLink>
                             ))}
@@ -231,18 +240,19 @@ function AppContent() {
             <main className="main-content">
                 {emergency?.emergency_lock && (
                     <div className="emergency-banner">
-                        <AlertTriangle size={16} />
+                        <WarningOctagon size={18} weight="duotone" />
                         EMERGENCY LOCKDOWN ACTIVE — All access revoked
                     </div>
                 )}
                 <header className="top-bar">
                     <div className="top-bar-left" style={{ display: 'flex', alignItems: 'center' }}>
                         <button className="menu-toggle-btn" onClick={() => setIsSidebarOpen(true)} aria-label="Open menu">
-                            <Menu size={22} />
+                            <List size={22} weight="bold" />
                         </button>
                         <h1 className="top-bar-title"><PageTitle compact={isNarrow} /></h1>
                     </div>
-                    <div className="top-bar-right" style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                    <div className="top-bar-right" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        <ThemeToggle compact={isNarrow} />
                         {MOCK_ENABLED && (
                             <select
                                 value={role}
@@ -304,10 +314,12 @@ function AppContent() {
 
 export default function App() {
     return (
-        <BrowserRouter>
-            <AppContent />
-            <ConfirmHost />
-            <ToastHost />
-        </BrowserRouter>
+        <IconContext.Provider value={{ weight: 'duotone', size: 20 }}>
+            <BrowserRouter>
+                <AppContent />
+                <ConfirmHost />
+                <ToastHost />
+            </BrowserRouter>
+        </IconContext.Provider>
     );
 }

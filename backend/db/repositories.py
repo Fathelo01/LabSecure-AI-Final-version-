@@ -8,6 +8,7 @@ import time
 import queue
 import logging
 import threading
+import collections
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -15,6 +16,7 @@ from google.cloud.firestore_v1 import FieldFilter
 
 from backend.db.firebase_client import get_firestore
 from backend.db.cache import get_cache, CACHE_TTL
+from backend.db.local_store import get_local_store
 from backend.db.schemas import (
     UserModel, UserCreate, UserUpdate,
     ScheduleModel, ScheduleCreate, ScheduleUpdate,
@@ -50,12 +52,22 @@ class UserRepository:
         if cached is not None:
             return cached
 
-        db = get_firestore()
-        ref = db.collection(UserRepository.COLLECTION)
-        if active_only:
-            ref = ref.where(filter=FieldFilter("active", "==", True))
-        docs = ref.stream()
-        result = [UserModel(id=doc.id, **doc.to_dict()) for doc in docs]
+        local_store = get_local_store()
+        try:
+            db = get_firestore()
+            ref = db.collection(UserRepository.COLLECTION)
+            if active_only:
+                ref = ref.where(filter=FieldFilter("active", "==", True))
+            docs = ref.stream()
+            result = [UserModel(id=doc.id, **doc.to_dict()) for doc in docs]
+            local_store.save_documents(UserRepository.COLLECTION, [u.to_firestore() for u in result])
+        except Exception as e:
+            logger.warning(f"Firestore users query failed ({e}). Falling back to local store.")
+            local_docs = local_store.get_all_documents(UserRepository.COLLECTION)
+            result = [UserModel(**doc) for doc in local_docs]
+            if active_only:
+                result = [u for u in result if u.active]
+
         cache.set(cache_key, result, CACHE_TTL["users"])
         return result
 
@@ -67,13 +79,24 @@ class UserRepository:
         if cached is not None:
             return cached
 
-        db = get_firestore()
-        doc = db.collection(UserRepository.COLLECTION).document(user_id).get()
-        if doc.exists:
-            result = UserModel(id=doc.id, **doc.to_dict())
-            cache.set(cache_key, result, CACHE_TTL["users"])
-            return result
-        return None
+        local_store = get_local_store()
+        try:
+            db = get_firestore()
+            doc = db.collection(UserRepository.COLLECTION).document(user_id).get()
+            if doc.exists:
+                result = UserModel(id=doc.id, **doc.to_dict())
+                local_store.save_document(UserRepository.COLLECTION, user_id, result.to_firestore())
+                cache.set(cache_key, result, CACHE_TTL["users"])
+                return result
+            return None
+        except Exception as e:
+            logger.warning(f"Firestore get user {user_id} failed ({e}). Falling back to local store.")
+            local_doc = local_store.get_document(UserRepository.COLLECTION, user_id)
+            if local_doc:
+                result = UserModel(**local_doc)
+                cache.set(cache_key, result, CACHE_TTL["users"])
+                return result
+            return None
 
     @staticmethod
     def create(data: UserCreate) -> UserModel:
@@ -159,10 +182,21 @@ class UserRepository:
         if cached is not None:
             return cached
 
-        db = get_firestore()
-        docs = db.collection(UserRepository.COLLECTION).stream()
-        result = []
+        local_store = get_local_store()
+        raw_docs = []
+        try:
+            db = get_firestore()
+            docs = db.collection(UserRepository.COLLECTION).stream()
+            for doc in docs:
+                d = doc.to_dict()
+                d["id"] = doc.id
+                raw_docs.append(d)
+            local_store.save_documents(UserRepository.COLLECTION, raw_docs)
+        except Exception as e:
+            logger.warning(f"Firestore get_all_descriptors failed ({e}). Falling back to local store.")
+            raw_docs = local_store.get_all_documents(UserRepository.COLLECTION)
 
+        result = []
         from backend.core.encryption import BiometricEncryptor
 
         encryptor = None
@@ -171,8 +205,8 @@ class UserRepository:
         except Exception as e:
             logger.error(f"Cannot initialize BiometricEncryptor for loading: {e}")
 
-        for doc in docs:
-            data = doc.to_dict()
+        for data in raw_docs:
+            user_id = data.get("id")
             descriptor = None
 
             # Prefer the encrypted template when available
@@ -183,15 +217,15 @@ class UserRepository:
                     descriptor_arr = BiometricEncryptor.deserialize_embedding(decrypted_bytes)
                     descriptor = descriptor_arr.tolist()
                 except Exception as dec_err:
-                    logger.error(f"Failed to decrypt descriptor for user {doc.id}: {dec_err}")
+                    logger.error(f"Failed to decrypt descriptor for user {user_id}: {dec_err}")
                     continue
             # Fallback to legacy unencrypted field
             elif "face_descriptor" in data:
                 descriptor = data["face_descriptor"]
 
-            if descriptor:
+            if descriptor and user_id:
                 result.append({
-                    "user_id": doc.id,
+                    "user_id": user_id,
                     "name": data.get("name", "Unknown"),
                     "role": data.get("role", ""),
                     "descriptor": descriptor,
@@ -214,18 +248,32 @@ class ScheduleRepository:
         if cached is not None:
             return cached
 
-        db = get_firestore()
-        ref = db.collection(ScheduleRepository.COLLECTION)
-        if active_only:
-            ref = ref.where(filter=FieldFilter("active", "==", True))
-        docs = ref.stream()
-        results = []
-        for doc in docs:
-            try:
-                results.append(ScheduleModel(id=doc.id, **doc.to_dict()))
-            except Exception:
-                # Skip corrupted documents
-                pass
+        local_store = get_local_store()
+        try:
+            db = get_firestore()
+            ref = db.collection(ScheduleRepository.COLLECTION)
+            if active_only:
+                ref = ref.where(filter=FieldFilter("active", "==", True))
+            docs = ref.stream()
+            results = []
+            for doc in docs:
+                try:
+                    results.append(ScheduleModel(id=doc.id, **doc.to_dict()))
+                except Exception:
+                    pass
+            local_store.save_documents(ScheduleRepository.COLLECTION, [s.to_firestore() for s in results])
+        except Exception as e:
+            logger.warning(f"Firestore schedules query failed ({e}). Falling back to local store.")
+            local_docs = local_store.get_all_documents(ScheduleRepository.COLLECTION)
+            results = []
+            for doc in local_docs:
+                try:
+                    results.append(ScheduleModel(**doc))
+                except Exception:
+                    pass
+            if active_only:
+                results = [s for s in results if s.active]
+
         cache.set(cache_key, results, CACHE_TTL["schedules"])
         return results
 
@@ -237,13 +285,24 @@ class ScheduleRepository:
         if cached is not None:
             return cached
 
-        db = get_firestore()
-        doc = db.collection(ScheduleRepository.COLLECTION).document(schedule_id).get()
-        if doc.exists:
-            result = ScheduleModel(id=doc.id, **doc.to_dict())
-            cache.set(cache_key, result, CACHE_TTL["schedules"])
-            return result
-        return None
+        local_store = get_local_store()
+        try:
+            db = get_firestore()
+            doc = db.collection(ScheduleRepository.COLLECTION).document(schedule_id).get()
+            if doc.exists:
+                result = ScheduleModel(id=doc.id, **doc.to_dict())
+                local_store.save_document(ScheduleRepository.COLLECTION, schedule_id, result.to_firestore())
+                cache.set(cache_key, result, CACHE_TTL["schedules"])
+                return result
+            return None
+        except Exception as e:
+            logger.warning(f"Firestore get schedule {schedule_id} failed ({e}). Falling back to local store.")
+            local_doc = local_store.get_document(ScheduleRepository.COLLECTION, schedule_id)
+            if local_doc:
+                result = ScheduleModel(**local_doc)
+                cache.set(cache_key, result, CACHE_TTL["schedules"])
+                return result
+            return None
 
     @staticmethod
     def create(data: ScheduleCreate) -> ScheduleModel:
@@ -311,9 +370,17 @@ class PermissionRepository:
         if cached is not None:
             return cached
 
-        db = get_firestore()
-        docs = db.collection(PermissionRepository.COLLECTION).stream()
-        result = [PermissionModel(id=doc.id, **doc.to_dict()) for doc in docs]
+        local_store = get_local_store()
+        try:
+            db = get_firestore()
+            docs = db.collection(PermissionRepository.COLLECTION).stream()
+            result = [PermissionModel(id=doc.id, **doc.to_dict()) for doc in docs]
+            local_store.save_documents(PermissionRepository.COLLECTION, [p.to_firestore() for p in result])
+        except Exception as e:
+            logger.warning(f"Firestore permissions query failed ({e}). Falling back to local store.")
+            local_docs = local_store.get_all_documents(PermissionRepository.COLLECTION)
+            result = [PermissionModel(**doc) for doc in local_docs]
+
         cache.set(cache_key, result, CACHE_TTL["permissions"])
         return result
 
@@ -325,45 +392,32 @@ class PermissionRepository:
         if cached is not None:
             return cached
 
-        db = get_firestore()
-        doc = db.collection(PermissionRepository.COLLECTION).document(perm_id).get()
-        if doc.exists:
-            result = PermissionModel(id=doc.id, **doc.to_dict())
-            cache.set(cache_key, result, CACHE_TTL["permissions"])
-            return result
-        return None
+        local_store = get_local_store()
+        try:
+            db = get_firestore()
+            doc = db.collection(PermissionRepository.COLLECTION).document(perm_id).get()
+            if doc.exists:
+                result = PermissionModel(id=doc.id, **doc.to_dict())
+                local_store.save_document(PermissionRepository.COLLECTION, perm_id, result.to_firestore())
+                cache.set(cache_key, result, CACHE_TTL["permissions"])
+                return result
+            return None
+        except Exception as e:
+            logger.warning(f"Firestore get permission {perm_id} failed ({e}). Falling back to local store.")
+            local_doc = local_store.get_document(PermissionRepository.COLLECTION, perm_id)
+            if local_doc:
+                result = PermissionModel(**local_doc)
+                cache.set(cache_key, result, CACHE_TTL["permissions"])
+                return result
+            return None
 
     @staticmethod
     def get_for_user(user_id: str) -> list[PermissionModel]:
-        cache = get_cache()
-        cache_key = f"{PermissionRepository._CACHE_PREFIX}:user:{user_id}"
-        cached = cache.get(cache_key)
-        if cached is not None:
-            return cached
-
-        db = get_firestore()
-        docs = db.collection(PermissionRepository.COLLECTION).where(
-            filter=FieldFilter("user_id", "==", user_id)
-        ).stream()
-        result = [PermissionModel(id=doc.id, **doc.to_dict()) for doc in docs]
-        cache.set(cache_key, result, CACHE_TTL["permissions"])
-        return result
+        return [p for p in PermissionRepository.get_all() if p.user_id == user_id]
 
     @staticmethod
     def get_for_role(role: str) -> list[PermissionModel]:
-        cache = get_cache()
-        cache_key = f"{PermissionRepository._CACHE_PREFIX}:role:{role}"
-        cached = cache.get(cache_key)
-        if cached is not None:
-            return cached
-
-        db = get_firestore()
-        docs = db.collection(PermissionRepository.COLLECTION).where(
-            filter=FieldFilter("role", "==", role)
-        ).stream()
-        result = [PermissionModel(id=doc.id, **doc.to_dict()) for doc in docs]
-        cache.set(cache_key, result, CACHE_TTL["permissions"])
-        return result
+        return [p for p in PermissionRepository.get_all() if p.role == role]
 
     @staticmethod
     def create(data: PermissionCreate) -> PermissionModel:
@@ -431,15 +485,41 @@ class GuestRepository:
         if cached is not None:
             return cached
 
-        db = get_firestore()
-        ref = db.collection(GuestRepository.COLLECTION)
-        if not include_expired:
-            ref = ref.where(filter=FieldFilter("revoked", "==", False))
-        docs = ref.stream()
-        guests = [GuestModel(id=doc.id, **doc.to_dict()) for doc in docs]
+        local_store = get_local_store()
+        try:
+            db = get_firestore()
+            ref = db.collection(GuestRepository.COLLECTION)
+            if not include_expired:
+                ref = ref.where(filter=FieldFilter("revoked", "==", False))
+            docs = ref.stream()
+            guests = [GuestModel(id=doc.id, **doc.to_dict()) for doc in docs]
+            local_store.save_documents(GuestRepository.COLLECTION, [g.to_firestore() for g in guests])
+        except Exception as e:
+            logger.warning(f"Firestore guests query failed ({e}). Falling back to local store.")
+            local_docs = local_store.get_all_documents(GuestRepository.COLLECTION)
+            guests = [GuestModel(**doc) for doc in local_docs]
+            if not include_expired:
+                guests = [g for g in guests if not g.revoked]
+
         if not include_expired:
             now = _now()
-            guests = [g for g in guests if g.valid_until and g.valid_until > now]
+            now_utc = now.astimezone(timezone.utc) if now.tzinfo is not None else now.replace(tzinfo=timezone.utc)
+            filtered_guests = []
+            for g in guests:
+                if not g.valid_until:
+                    continue
+                vu = g.valid_until
+                if isinstance(vu, str):
+                    try:
+                        vu = datetime.fromisoformat(vu.replace("Z", "+00:00"))
+                    except Exception:
+                        pass
+                if isinstance(vu, datetime):
+                    vu_utc = vu.astimezone(timezone.utc) if vu.tzinfo is not None else vu.replace(tzinfo=timezone.utc)
+                    if vu_utc > now_utc:
+                        filtered_guests.append(g)
+            guests = filtered_guests
+
         cache.set(cache_key, guests, CACHE_TTL["guests"])
         return guests
 
@@ -451,13 +531,24 @@ class GuestRepository:
         if cached is not None:
             return cached
 
-        db = get_firestore()
-        doc = db.collection(GuestRepository.COLLECTION).document(guest_id).get()
-        if doc.exists:
-            result = GuestModel(id=doc.id, **doc.to_dict())
-            cache.set(cache_key, result, CACHE_TTL["guests"])
-            return result
-        return None
+        local_store = get_local_store()
+        try:
+            db = get_firestore()
+            doc = db.collection(GuestRepository.COLLECTION).document(guest_id).get()
+            if doc.exists:
+                result = GuestModel(id=doc.id, **doc.to_dict())
+                local_store.save_document(GuestRepository.COLLECTION, guest_id, result.to_firestore())
+                cache.set(cache_key, result, CACHE_TTL["guests"])
+                return result
+            return None
+        except Exception as e:
+            logger.warning(f"Firestore get guest {guest_id} failed ({e}). Falling back to local store.")
+            local_doc = local_store.get_document(GuestRepository.COLLECTION, guest_id)
+            if local_doc:
+                result = GuestModel(**local_doc)
+                cache.set(cache_key, result, CACHE_TTL["guests"])
+                return result
+            return None
 
     @staticmethod
     def create(data: GuestCreate) -> GuestModel:
@@ -473,6 +564,7 @@ class GuestRepository:
         doc_ref = db.collection(GuestRepository.COLLECTION).document()
         doc_ref.set(guest.to_firestore())
         guest.id = doc_ref.id
+        get_local_store().save_document(GuestRepository.COLLECTION, guest.id, guest.to_firestore())
         get_cache().invalidate_prefix(GuestRepository._CACHE_PREFIX)
         return guest
 
@@ -484,6 +576,23 @@ class GuestRepository:
         if not doc.exists:
             return False
         doc_ref.update({"revoked": True})
+        get_local_store().save_document(GuestRepository.COLLECTION, guest_id, {"revoked": True})
+        get_cache().invalidate_prefix(GuestRepository._CACHE_PREFIX)
+        return True
+
+    @staticmethod
+    def delete(guest_id: str) -> bool:
+        """Permanently delete a guest record from Firestore and local store."""
+        try:
+            db = get_firestore()
+            doc_ref = db.collection(GuestRepository.COLLECTION).document(guest_id)
+            doc = doc_ref.get()
+            if doc.exists:
+                doc_ref.delete()
+        except Exception as e:
+            logger.warning(f"Firestore delete guest failed: {e}")
+
+        get_local_store().delete_document(GuestRepository.COLLECTION, guest_id)
         get_cache().invalidate_prefix(GuestRepository._CACHE_PREFIX)
         return True
 
@@ -514,19 +623,108 @@ class GuestRepository:
         })
         get_cache().invalidate_prefix(GuestRepository._CACHE_PREFIX)
 
+    @staticmethod
+    def get_all_descriptors(active_only: bool = True) -> list[dict]:
+        """Return guest id, name, and face descriptor for all enrolled guests."""
+        cache = get_cache()
+        cache_key = f"{GuestRepository._CACHE_PREFIX}:descriptors:{active_only}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        local_store = get_local_store()
+        raw_docs = []
+        try:
+            db = get_firestore()
+            ref = db.collection(GuestRepository.COLLECTION)
+            if active_only:
+                ref = ref.where(filter=FieldFilter("revoked", "==", False))
+            docs = ref.stream()
+            for doc in docs:
+                d = doc.to_dict()
+                d["id"] = doc.id
+                raw_docs.append(d)
+            local_store.save_documents(GuestRepository.COLLECTION, raw_docs)
+        except Exception as e:
+            logger.warning(f"Firestore get guest descriptors failed ({e}). Falling back to local store.")
+            raw_docs = local_store.get_all_documents(GuestRepository.COLLECTION)
+            if active_only:
+                raw_docs = [d for d in raw_docs if not d.get("revoked")]
+
+        result = []
+        from backend.core.encryption import BiometricEncryptor
+
+        encryptor = None
+        try:
+            encryptor = BiometricEncryptor()
+        except Exception as e:
+            logger.error(f"Cannot initialize BiometricEncryptor for loading guest descriptors: {e}")
+
+        now = _now()
+        now_utc = now.astimezone(timezone.utc) if now.tzinfo is not None else now.replace(tzinfo=timezone.utc)
+
+        for data in raw_docs:
+            guest_id = data.get("id")
+            if active_only:
+                valid_until = data.get("valid_until")
+                if valid_until:
+                    vu = valid_until
+                    if isinstance(vu, str):
+                        try:
+                            vu = datetime.fromisoformat(vu.replace("Z", "+00:00"))
+                        except Exception:
+                            pass
+                    if isinstance(vu, datetime):
+                        vu_utc = vu.astimezone(timezone.utc) if vu.tzinfo is not None else vu.replace(tzinfo=timezone.utc)
+                        if vu_utc <= now_utc:
+                            continue
+
+            descriptor = None
+            if "face_descriptor_encrypted" in data and encryptor:
+                try:
+                    payload = data["face_descriptor_encrypted"]
+                    decrypted_bytes = encryptor.decrypt(payload)
+                    descriptor_arr = BiometricEncryptor.deserialize_embedding(decrypted_bytes)
+                    descriptor = descriptor_arr.tolist()
+                except Exception as dec_err:
+                    logger.error(f"Failed to decrypt descriptor for guest {guest_id}: {dec_err}")
+                    continue
+            elif "face_descriptor" in data:
+                raw_desc = data["face_descriptor"]
+                if isinstance(raw_desc, str):
+                    try:
+                        descriptor = [float(x) for x in raw_desc.split(",") if x.strip()]
+                    except Exception:
+                        pass
+                elif isinstance(raw_desc, list):
+                    descriptor = raw_desc
+
+            if descriptor and guest_id:
+                result.append({
+                    "user_id": guest_id,
+                    "name": data.get("name", "Guest"),
+                    "role": "guest",
+                    "descriptor": descriptor,
+                    "is_guest": True,
+                })
+        cache.set(cache_key, result, CACHE_TTL["guests"])
+        return result
+
 
 # ── Event Repository ──────────────────────────────────
 
 class _EventWriter:
     """
-    Background event writer that batches Firestore writes.
-    Events are queued in-memory and flushed every 5 seconds or
-    when the queue reaches 20 events, whichever comes first.
+    Background event writer with in-memory ring buffer.
+    Serves live queries instantly from memory with ZERO Firestore reads,
+    and batches asynchronous writes to Firestore.
     """
 
     def __init__(self):
         self._queue: queue.Queue[EventModel] = queue.Queue()
         self._lock = threading.Lock()
+        self._recent_events: collections.deque[EventModel] = collections.deque(maxlen=1000)
+        self._recent_lock = threading.Lock()
         self._running = False
         self._thread: Optional[threading.Thread] = None
 
@@ -545,11 +743,58 @@ class _EventWriter:
             self._thread.join(timeout=5)
 
     def enqueue(self, event: EventModel):
-        """Add an event to the write queue."""
+        """Add an event to the in-memory ring buffer, local store, and write queue."""
+        with self._recent_lock:
+            self._recent_events.appendleft(event)
+
+        try:
+            get_local_store().save_document(
+                "events",
+                event.id or str(datetime.now().timestamp()),
+                event.to_firestore(),
+            )
+        except Exception:
+            pass
+
         self._queue.put(event)
         # Flush immediately if queue is large enough
         if self._queue.qsize() >= 20:
             self._flush()
+
+    def get_recent(
+        self,
+        event_type: Optional[str] = None,
+        severity: Optional[str] = None,
+        camera_id: Optional[str] = None,
+        user_id: Optional[str] = None,
+        from_time: Optional[datetime] = None,
+        to_time: Optional[datetime] = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[EventModel]:
+        """Query matching events directly from the in-memory ring buffer (0 Firestore reads)."""
+        with self._recent_lock:
+            events_snapshot = list(self._recent_events)
+
+        matches: list[EventModel] = []
+        for ev in events_snapshot:
+            if event_type and ev.type != event_type:
+                continue
+            if severity and ev.severity != severity:
+                continue
+            if camera_id and ev.camera_id != camera_id:
+                continue
+            if user_id and ev.user_id != user_id:
+                continue
+            ts = ev.timestamp
+            if ts:
+                if from_time and ts < from_time:
+                    continue
+                if to_time and ts > to_time:
+                    continue
+            matches.append(ev)
+
+        return matches[offset : offset + limit]
 
     def _flush_loop(self):
         while self._running:
@@ -589,7 +834,7 @@ class _EventWriter:
 
             logger.debug(f"Flushed {count} events to Firestore")
         except Exception as e:
-            logger.error(f"Failed to flush events: {e}")
+            logger.warning(f"Failed to flush events to Firestore ({e}). Events safely retained locally.")
 
 
 # Singleton event writer
@@ -669,57 +914,75 @@ class EventRepository:
         limit: int = 100,
         offset: int = 0,
     ) -> list[EventModel]:
-        # Build a cache key from query parameters
+        # Fast path: check in-memory ring buffer first (0 Firestore reads)
+        recent_matches = _event_writer.get_recent(
+            event_type=event_type,
+            severity=severity,
+            camera_id=camera_id,
+            user_id=user_id,
+            from_time=from_time,
+            to_time=to_time,
+            limit=limit,
+            offset=offset,
+        )
+        if len(recent_matches) >= limit or (not from_time and not to_time and len(recent_matches) > 0 and offset == 0):
+            return recent_matches
+
+        # Cache check
         cache = get_cache()
         cache_key = f"{EventRepository._CACHE_PREFIX}:query:{event_type}:{severity}:{camera_id}:{user_id}:{from_time}:{to_time}:{limit}:{offset}"
         cached = cache.get(cache_key)
         if cached is not None:
             return cached
 
-        db = get_firestore()
-
-        # Avoid Firestore order_by("timestamp"): sim-clock events use demo times and
-        # would sort below newer real-time events, so they never appear in the top N.
-        # Fetch a window and sort in Python by recorded_at (real write time).
-        ref = db.collection(EventRepository.COLLECTION)
-
-        if event_type:
-            ref = ref.where(filter=FieldFilter("type", "==", event_type))
-        if severity:
-            ref = ref.where(filter=FieldFilter("severity", "==", severity))
-        if camera_id:
-            ref = ref.where(filter=FieldFilter("camera_id", "==", camera_id))
-        if user_id:
-            ref = ref.where(filter=FieldFilter("user_id", "==", user_id))
-
-        ref = ref.limit(2000)
-
-        docs = ref.stream()
-
         results = []
-        for doc in docs:
-            data_dict = doc.to_dict()
+        try:
+            db = get_firestore()
+            ref = db.collection(EventRepository.COLLECTION)
 
-            ts = data_dict.get("timestamp")
-            if ts:
-                if getattr(ts, "tzinfo", None) is None and (from_time or to_time):
-                    ts = ts.replace(tzinfo=timezone.utc)
-                if from_time:
-                    f_time = from_time if from_time.tzinfo is not None else from_time.replace(tzinfo=getattr(ts, "tzinfo", None))
-                    if ts < f_time:
-                        continue
-                if to_time:
-                    t_time = to_time if to_time.tzinfo is not None else to_time.replace(tzinfo=getattr(ts, "tzinfo", None))
-                    if ts > t_time:
-                        continue
+            if event_type:
+                ref = ref.where(filter=FieldFilter("type", "==", event_type))
+            if severity:
+                ref = ref.where(filter=FieldFilter("severity", "==", severity))
+            if camera_id:
+                ref = ref.where(filter=FieldFilter("camera_id", "==", camera_id))
+            if user_id:
+                ref = ref.where(filter=FieldFilter("user_id", "==", user_id))
 
-            results.append(EventModel(id=doc.id, **data_dict))
+            # Query only the needed window instead of 2000 documents
+            ref = ref.limit(min(limit + offset + 20, 200))
+            docs = ref.stream()
 
-        results.sort(key=_event_sort_key, reverse=True)
+            for doc in docs:
+                data_dict = doc.to_dict()
+                ts = data_dict.get("timestamp")
+                if ts:
+                    if getattr(ts, "tzinfo", None) is None and (from_time or to_time):
+                        ts = ts.replace(tzinfo=timezone.utc)
+                    if from_time:
+                        f_time = from_time if from_time.tzinfo is not None else from_time.replace(tzinfo=getattr(ts, "tzinfo", None))
+                        if ts < f_time:
+                            continue
+                    if to_time:
+                        t_time = to_time if to_time.tzinfo is not None else to_time.replace(tzinfo=getattr(ts, "tzinfo", None))
+                        if ts > t_time:
+                            continue
 
-        paginated_result = results[offset : offset + limit]
-        cache.set(cache_key, paginated_result, CACHE_TTL["events_query"])
-        return paginated_result
+                results.append(EventModel(id=doc.id, **data_dict))
+
+            # Merge with recent in-memory events
+            existing_ids = {r.id for r in results if r.id}
+            for ev in recent_matches:
+                if ev.id not in existing_ids:
+                    results.append(ev)
+
+            results.sort(key=_event_sort_key, reverse=True)
+            paginated_result = results[offset : offset + limit]
+            cache.set(cache_key, paginated_result, CACHE_TTL["events_query"])
+            return paginated_result
+        except Exception as e:
+            logger.warning(f"Firestore events query failed ({e}). Returning local recent events.")
+            return recent_matches
 
     @staticmethod
     def batch_create(events: list[EventCreate]) -> int:
@@ -748,26 +1011,42 @@ class SystemStateRepository:
         if cached is not None:
             return cached
 
-        db = get_firestore()
-        doc = db.collection(SystemStateRepository.COLLECTION).document(SystemStateRepository.DOC_ID).get()
-        if doc.exists:
-            result = SystemState(**doc.to_dict())
-        else:
-            result = SystemState()
+        local_store = get_local_store()
+        try:
+            db = get_firestore()
+            doc = db.collection(SystemStateRepository.COLLECTION).document(SystemStateRepository.DOC_ID).get()
+            if doc.exists:
+                result = SystemState(**doc.to_dict())
+                local_store.save_document(SystemStateRepository.COLLECTION, SystemStateRepository.DOC_ID, result.model_dump())
+            else:
+                result = SystemState()
+        except Exception as e:
+            logger.warning(f"Firestore system_state query failed ({e}). Falling back to local store.")
+            local_doc = local_store.get_document(SystemStateRepository.COLLECTION, SystemStateRepository.DOC_ID)
+            if local_doc:
+                result = SystemState(**local_doc)
+            else:
+                result = SystemState()
+
         cache.set(cache_key, result, CACHE_TTL["system_state"])
         return result
 
     @staticmethod
     def set_emergency(activated: bool, activated_by: str = ""):
-        db = get_firestore()
         data = {
             "emergency_lock": activated,
             "emergency_activated_by": activated_by if activated else None,
             "emergency_activated_at": _now() if activated else None,
         }
-        db.collection(SystemStateRepository.COLLECTION).document(
-            SystemStateRepository.DOC_ID
-        ).set(data, merge=True)
+        try:
+            db = get_firestore()
+            db.collection(SystemStateRepository.COLLECTION).document(
+                SystemStateRepository.DOC_ID
+            ).set(data, merge=True)
+        except Exception as e:
+            logger.warning(f"Firestore set_emergency failed ({e}). Mirroring locally.")
+
+        get_local_store().save_document(SystemStateRepository.COLLECTION, SystemStateRepository.DOC_ID, data)
         get_cache().invalidate_prefix(SystemStateRepository._CACHE_PREFIX)
 
 
@@ -785,9 +1064,17 @@ class CameraRepository:
         if cached is not None:
             return cached
 
-        db = get_firestore()
-        docs = db.collection(CameraRepository.COLLECTION).stream()
-        result = [CameraModel(id=doc.id, **doc.to_dict()) for doc in docs]
+        local_store = get_local_store()
+        try:
+            db = get_firestore()
+            docs = db.collection(CameraRepository.COLLECTION).stream()
+            result = [CameraModel(id=doc.id, **doc.to_dict()) for doc in docs]
+            local_store.save_documents(CameraRepository.COLLECTION, [c.model_dump() for c in result])
+        except Exception as e:
+            logger.warning(f"Firestore cameras query failed ({e}). Falling back to local store.")
+            local_docs = local_store.get_all_documents(CameraRepository.COLLECTION)
+            result = [CameraModel(**doc) for doc in local_docs]
+
         cache.set(cache_key, result, CACHE_TTL["cameras"])
         return result
 
@@ -816,13 +1103,24 @@ class CameraRepository:
         if cached is not None:
             return cached
 
-        db = get_firestore()
-        doc = db.collection(CameraRepository.COLLECTION).document(camera_id).get()
-        if doc.exists:
-            result = CameraModel(id=doc.id, **doc.to_dict())
-            cache.set(cache_key, result, CACHE_TTL["cameras"])
-            return result
-        return None
+        local_store = get_local_store()
+        try:
+            db = get_firestore()
+            doc = db.collection(CameraRepository.COLLECTION).document(camera_id).get()
+            if doc.exists:
+                result = CameraModel(id=doc.id, **doc.to_dict())
+                local_store.save_document(CameraRepository.COLLECTION, camera_id, result.model_dump())
+                cache.set(cache_key, result, CACHE_TTL["cameras"])
+                return result
+            return None
+        except Exception as e:
+            logger.warning(f"Firestore get camera {camera_id} failed ({e}). Falling back to local store.")
+            local_doc = local_store.get_document(CameraRepository.COLLECTION, camera_id)
+            if local_doc:
+                result = CameraModel(**local_doc)
+                cache.set(cache_key, result, CACHE_TTL["cameras"])
+                return result
+            return None
 
     @staticmethod
     def update(camera_id: str, data: dict) -> Optional[CameraModel]:
@@ -864,9 +1162,17 @@ class RoomRepository:
         if cached is not None:
             return cached
 
-        db = get_firestore()
-        docs = db.collection(RoomRepository.COLLECTION).stream()
-        result = [RoomModel(id=doc.id, **doc.to_dict()) for doc in docs]
+        local_store = get_local_store()
+        try:
+            db = get_firestore()
+            docs = db.collection(RoomRepository.COLLECTION).stream()
+            result = [RoomModel(id=doc.id, **doc.to_dict()) for doc in docs]
+            local_store.save_documents(RoomRepository.COLLECTION, [r.to_firestore() for r in result])
+        except Exception as e:
+            logger.warning(f"Firestore rooms query failed ({e}). Falling back to local store.")
+            local_docs = local_store.get_all_documents(RoomRepository.COLLECTION)
+            result = [RoomModel(**doc) for doc in local_docs]
+
         cache.set(cache_key, result, CACHE_TTL["rooms"])
         return result
 
@@ -878,13 +1184,24 @@ class RoomRepository:
         if cached is not None:
             return cached
 
-        db = get_firestore()
-        doc = db.collection(RoomRepository.COLLECTION).document(room_id).get()
-        if doc.exists:
-            result = RoomModel(id=doc.id, **doc.to_dict())
-            cache.set(cache_key, result, CACHE_TTL["rooms"])
-            return result
-        return None
+        local_store = get_local_store()
+        try:
+            db = get_firestore()
+            doc = db.collection(RoomRepository.COLLECTION).document(room_id).get()
+            if doc.exists:
+                result = RoomModel(id=doc.id, **doc.to_dict())
+                local_store.save_document(RoomRepository.COLLECTION, room_id, result.to_firestore())
+                cache.set(cache_key, result, CACHE_TTL["rooms"])
+                return result
+            return None
+        except Exception as e:
+            logger.warning(f"Firestore get room {room_id} failed ({e}). Falling back to local store.")
+            local_doc = local_store.get_document(RoomRepository.COLLECTION, room_id)
+            if local_doc:
+                result = RoomModel(**local_doc)
+                cache.set(cache_key, result, CACHE_TTL["rooms"])
+                return result
+            return None
 
     @staticmethod
     def create(data: RoomCreate) -> RoomModel:
@@ -951,13 +1268,24 @@ class AdminRepository:
         if cached is not None:
             return cached
 
-        db = get_firestore()
-        docs = db.collection(AdminRepository.COLLECTION).where(filter=FieldFilter("username", "==", username)).limit(1).stream()
-        for doc in docs:
-            result = AdminModel(id=doc.id, **doc.to_dict())
-            cache.set(cache_key, result, CACHE_TTL["admins"])
-            return result
-        return None
+        local_store = get_local_store()
+        try:
+            db = get_firestore()
+            docs = db.collection(AdminRepository.COLLECTION).where(filter=FieldFilter("username", "==", username)).limit(1).stream()
+            for doc in docs:
+                result = AdminModel(id=doc.id, **doc.to_dict())
+                local_store.save_document(AdminRepository.COLLECTION, doc.id, result.to_firestore())
+                cache.set(cache_key, result, CACHE_TTL["admins"])
+                return result
+            return None
+        except Exception as e:
+            logger.warning(f"Firestore get admin {username} failed ({e}). Falling back to local store.")
+            for doc in local_store.get_all_documents(AdminRepository.COLLECTION):
+                if doc.get("username") == username:
+                    result = AdminModel(**doc)
+                    cache.set(cache_key, result, CACHE_TTL["admins"])
+                    return result
+            return None
 
     @staticmethod
     def get_all() -> list[AdminModel]:
@@ -967,9 +1295,17 @@ class AdminRepository:
         if cached is not None:
             return cached
 
-        db = get_firestore()
-        docs = db.collection(AdminRepository.COLLECTION).stream()
-        result = [AdminModel(id=doc.id, **doc.to_dict()) for doc in docs]
+        local_store = get_local_store()
+        try:
+            db = get_firestore()
+            docs = db.collection(AdminRepository.COLLECTION).stream()
+            result = [AdminModel(id=doc.id, **doc.to_dict()) for doc in docs]
+            local_store.save_documents(AdminRepository.COLLECTION, [a.to_firestore() for a in result])
+        except Exception as e:
+            logger.warning(f"Firestore admins query failed ({e}). Falling back to local store.")
+            local_docs = local_store.get_all_documents(AdminRepository.COLLECTION)
+            result = [AdminModel(**doc) for doc in local_docs]
+
         cache.set(cache_key, result, CACHE_TTL["admins"])
         return result
 

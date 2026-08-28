@@ -18,6 +18,14 @@ def engine():
     return eng
 
 
+def test_embedding_dimension_property(engine):
+    """SFace engine must report 128-d embedding dimension, InsightFace must report 512-d."""
+    assert engine.embedding_dimension == 128
+
+    insight_engine = FaceEngine(engine_type="insightface")
+    assert insight_engine.embedding_dimension == 512
+
+
 def test_compare_identical_embeddings(engine):
     """Identical 128-d embeddings must yield cosine similarity ~ 1.0."""
     emb = np.random.randn(128).astype(np.float32)

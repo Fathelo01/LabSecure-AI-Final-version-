@@ -61,6 +61,7 @@ class EventType(str, Enum):
     ADMIN_LOGIN = "admin_login"
     ADMIN_LOGIN_FAILED = "admin_login_failed"
     FACE_ENROLLED = "face_enrolled"
+    GDPR_ERASURE = "gdpr_erasure"
     DOOR_LOCKED = "door_locked"
     DOOR_UNLOCKED = "door_unlocked"
     SIM_CLOCK_SET = "sim_clock_set"
@@ -82,6 +83,7 @@ class UserCreate(BaseModel):
     active: bool = True
     biometric_consent: bool = Field(False, description="Has user signed/agreed to the biometric disclosure?")
     consent_timestamp: Optional[datetime] = None
+    consent_ip: Optional[str] = None
 
 
 class UserModel(BaseModel):
@@ -92,6 +94,7 @@ class UserModel(BaseModel):
     active: bool = True
     biometric_consent: bool = False
     consent_timestamp: Optional[datetime] = None
+    consent_ip: Optional[str] = None
     face_encoding_ref: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
@@ -276,6 +279,9 @@ class GuestCreate(BaseModel):
     sponsor_id: str
     valid_from: datetime
     valid_until: datetime
+    biometric_consent: bool = Field(False, description="Has guest consented to biometric processing?")
+    consent_timestamp: Optional[datetime] = None
+    consent_ip: Optional[str] = None
     
     @field_validator("valid_until")
     @classmethod
@@ -294,6 +300,9 @@ class GuestModel(BaseModel):
     valid_from: Optional[datetime] = None
     valid_until: Optional[datetime] = None
     revoked: bool = False
+    biometric_consent: bool = False
+    consent_timestamp: Optional[datetime] = None
+    consent_ip: Optional[str] = None
 
     def to_firestore(self) -> dict:
         data = self.model_dump(exclude={"id"}, exclude_none=True)

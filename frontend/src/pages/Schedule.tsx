@@ -1,7 +1,11 @@
 /* Schedule.tsx — Weekly Schedule Manager with Student Enrollment */
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Plus, Pencil, Trash2, X, Clock, Search, UserPlus, UserMinus, Users, DoorOpen, ClipboardList, CheckCircle, XCircle, Download, ScanLine, UserX, Eye, AlertTriangle, MoreVertical, ChevronDown } from 'lucide-react';
+import {
+    Plus, PencilSimple, Trash, X, Clock, MagnifyingGlass, UserPlus, UserMinus, Users,
+    Door, ClipboardText, CheckCircle, XCircle, DownloadSimple, Scan, Eye, WarningOctagon,
+    DotsThreeVertical, CaretDown
+} from '@phosphor-icons/react';
 import { schedulesApi, usersApi, roomsApi, doorsApi, authApi } from '../api/client';
 import { confirmDialog } from '../components/ui/ConfirmDialog';
 import { toast } from '../components/ui/Toast';
@@ -126,7 +130,7 @@ function EnrollmentModal({
             <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 520 }}>
                 <div className="modal-header">
                     <h2 className="modal-title">
-                        <Users size={18} style={{ marginRight: 8, verticalAlign: '-3px' }} />
+                        <Users size={20} weight="duotone" style={{ marginRight: 8, verticalAlign: '-3px' }} />
                         Enrolled Students — {schedule.name}
                     </h2>
                     <button className="btn btn-ghost" onClick={onClose}><X size={18} /></button>
@@ -136,7 +140,7 @@ function EnrollmentModal({
                     <div className="form-group" style={{ position: 'relative' }}>
                         <label className="form-label">Search & Add Students</label>
                         <div style={{ position: 'relative' }}>
-                            <Search size={16} style={{
+                            <MagnifyingGlass size={18} weight="duotone" style={{
                                 position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)',
                                 color: 'var(--text-tertiary)', pointerEvents: 'none',
                             }} />
@@ -405,7 +409,7 @@ function AttendanceModal({
             <div className="modal modal-tall" onClick={e => e.stopPropagation()}>
                 <div className="modal-header" style={{ flexShrink: 0 }}>
                     <h2 className="modal-title">
-                        <ClipboardList size={18} style={{ marginRight: 8, verticalAlign: '-3px' }} />
+                        <ClipboardText size={20} weight="duotone" style={{ marginRight: 8, verticalAlign: '-3px' }} />
                         Attendance — {schedule.name}
                     </h2>
                     <button className="btn btn-ghost" onClick={onClose}><X size={18} /></button>
@@ -447,7 +451,7 @@ function AttendanceModal({
                                         </>
                                     )}
                                 </span>
-                                <ChevronDown size={16} style={{ flexShrink: 0, transition: 'transform 0.15s', transform: sessionMenuOpen ? 'rotate(180deg)' : 'none' }} />
+                                <CaretDown size={16} weight="bold" style={{ flexShrink: 0, transition: 'transform 0.15s', transform: sessionMenuOpen ? 'rotate(180deg)' : 'none' }} />
                             </button>
                             {sessionMenuOpen && (
                                 <div className="session-menu" role="listbox" onClick={(e) => e.stopPropagation()}>
@@ -612,7 +616,7 @@ function AttendanceModal({
                         onClick={downloadCsv}
                         disabled={!attendance || (attendance.present.length === 0 && attendance.absent.length === 0)}
                     >
-                        <Download size={14} /> Download CSV
+                        <DownloadSimple size={16} weight="duotone" /> Download CSV
                     </button>
                 </div>
             </div>
@@ -651,7 +655,7 @@ function LiveSessionPanel({ schedule }: { schedule: Schedule }) {
                     display: 'flex', alignItems: 'center', gap: 8,
                     fontSize: 12, color: 'var(--text-tertiary)',
                 }}>
-                    <ScanLine size={13} />
+                    <Scan size={14} weight="duotone" />
                     Door is open — auto-scanning for visitors and unknown faces…
                 </div>
             );
@@ -666,7 +670,7 @@ function LiveSessionPanel({ schedule }: { schedule: Schedule }) {
                 letterSpacing: '0.05em', color: 'var(--text-tertiary)', marginBottom: 12,
                 display: 'flex', alignItems: 'center', gap: 6,
             }}>
-                <ScanLine size={12} />
+                <Scan size={14} weight="duotone" />
                 Live Session
                 <span style={{
                     fontSize: 10, padding: '1px 8px', borderRadius: 10,
@@ -681,7 +685,7 @@ function LiveSessionPanel({ schedule }: { schedule: Schedule }) {
                         fontSize: 12, fontWeight: 600, color: '#f59e0b',
                         display: 'flex', alignItems: 'center', gap: 5, marginBottom: 6,
                     }}>
-                        <AlertTriangle size={12} />
+                        <WarningOctagon size={14} weight="duotone" />
                         Visitors not enrolled in this class ({door.visitor_count})
                     </div>
                     <div style={{ borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border-color)' }}>
@@ -714,7 +718,7 @@ function LiveSessionPanel({ schedule }: { schedule: Schedule }) {
                         fontSize: 12, fontWeight: 600, color: '#ef4444',
                         display: 'flex', alignItems: 'center', gap: 5, marginBottom: 6,
                     }}>
-                        <UserX size={12} />
+                        <UserMinus size={14} weight="duotone" />
                         Unknown persons not in system ({door.unknown_count})
                     </div>
                     <div style={{ borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border-color)' }}>
@@ -752,7 +756,7 @@ function LiveSessionPanel({ schedule }: { schedule: Schedule }) {
                                                     background: '#ef444415', display: 'flex',
                                                     alignItems: 'center', justifyContent: 'center',
                                                 }}>
-                                                    <UserX size={14} style={{ color: '#ef4444' }} />
+                                                    <UserMinus size={16} weight="duotone" style={{ color: '#ef4444' }} />
                                                 </div>
                                             )}
                                         </td>
@@ -770,7 +774,7 @@ function LiveSessionPanel({ schedule }: { schedule: Schedule }) {
                                                         display: 'inline-flex', alignItems: 'center',
                                                     }}
                                                 >
-                                                    <Eye size={11} />
+                                                    <Eye size={12} weight="duotone" />
                                                 </button>
                                             )}
                                         </td>
@@ -800,7 +804,7 @@ function LiveSessionPanel({ schedule }: { schedule: Schedule }) {
                     >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
                             <span style={{ fontWeight: 600, color: '#ef4444', display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <UserX size={15} /> {photo.label}
+                                <UserMinus size={16} weight="duotone" /> {photo.label}
                             </span>
                             <button
                                 onClick={() => setPhoto(null)}
@@ -1071,7 +1075,7 @@ export default function SchedulePage({ role = 'admin' }: { role?: 'admin' | 'tea
                                     </span>
                                     {getRoomName(schedule.room_id) && (
                                         <span className="badge badge-neutral" style={{ flexShrink: 0, fontSize: 10 }}>
-                                            <DoorOpen size={10} style={{ marginRight: 3 }} />
+                                            <Door size={12} weight="duotone" style={{ marginRight: 3 }} />
                                             {getRoomName(schedule.room_id)}
                                         </span>
                                     )}
@@ -1084,27 +1088,27 @@ export default function SchedulePage({ role = 'admin' }: { role?: 'admin' | 'tea
                                         aria-haspopup="menu"
                                         aria-expanded={menuOpenId === schedule.id}
                                     >
-                                        <MoreVertical size={16} />
+                                        <DotsThreeVertical size={18} weight="bold" />
                                     </button>
                                     {menuOpenId === schedule.id && (
                                         <div className="card-menu" role="menu" onClick={(e) => e.stopPropagation()}>
                                             <button className="card-menu-item" role="menuitem"
                                                 onClick={() => { setMenuOpenId(null); toggleWeeklyView(schedule.id!); }}>
-                                                <Clock size={14} /> {isExpanded ? 'Hide weekly view' : 'Weekly view'}
+                                                <Clock size={14} weight="duotone" /> {isExpanded ? 'Hide weekly view' : 'Weekly view'}
                                             </button>
                                             <button className="card-menu-item" role="menuitem"
                                                 onClick={() => { setMenuOpenId(null); setAttendanceSchedule(schedule); }}>
-                                                <ClipboardList size={14} /> View attendance
+                                                <ClipboardText size={14} weight="duotone" /> View attendance
                                             </button>
                                             {!isTeacher && (
                                                 <>
                                                     <button className="card-menu-item" role="menuitem"
                                                         onClick={() => { setMenuOpenId(null); openEdit(schedule); }}>
-                                                        <Pencil size={14} /> Edit
+                                                        <PencilSimple size={14} weight="duotone" /> Edit
                                                     </button>
                                                     <button className="card-menu-item danger" role="menuitem"
                                                         onClick={() => { setMenuOpenId(null); handleDelete(schedule.id!); }}>
-                                                        <Trash2 size={14} /> Delete
+                                                        <Trash size={14} weight="duotone" /> Delete
                                                     </button>
                                                 </>
                                             )}

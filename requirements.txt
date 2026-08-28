@@ -5,17 +5,12 @@
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
 python-multipart==0.0.20
-websockets==14.2
 
-# AI / Computer Vision
+# AI / Computer Vision (Commercial Apache 2.0 Engine: OpenCV YuNet + SFace)
 opencv-python-headless==4.10.0.84
-insightface==0.7.3
 onnxruntime>=1.18.0
 numpy==1.26.4
 scipy==1.14.1
-
-# OpenVINO (Intel acceleration)
-openvino==2024.6.0
 
 # Firebase
 firebase-admin==6.6.0
@@ -26,13 +21,9 @@ bcrypt==4.1.2
 
 # Data Validation
 pydantic==2.10.4
-pydantic-settings==2.7.1
 
 # Configuration
 pyyaml==6.0.2
-
-# Network Monitoring
-ping3==4.0.8
 
 # Testing
 pytest==8.3.4

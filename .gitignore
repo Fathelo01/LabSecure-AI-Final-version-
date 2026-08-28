@@ -12,6 +12,9 @@ __pycache__/
 .pytest_cache/
 *.log
 *.exe
+*.db
+*.key
+.master.key
 debug_output.txt
 .env
 backend/models/*.onnx

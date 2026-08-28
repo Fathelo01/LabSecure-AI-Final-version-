@@ -18,9 +18,11 @@ import time
 from machine import Pin, PWM
 
 # ── Configuration ──────────────────────────────────────────
-WIFI_SSID = "David H."
-WIFI_PASSWORD = "henriquez"
-BACKEND_URL = "http://172.20.10.2:8000"
+# Replace with your local WiFi credentials and backend IP
+WIFI_SSID = "YOUR_WIFI_SSID"
+WIFI_PASSWORD = "YOUR_WIFI_PASSWORD"
+BACKEND_URL = "http://192.168.1.100:8000"  # Set to your server LAN IP
+PICO_API_KEY = ""  # Optional: matches PICO_API_KEY env var on server
 
 SERVO_PIN = 15  # GP15
 
@@ -99,7 +101,8 @@ def connect_wifi():
 def http_get_json(url):
     res = None
     try:
-        res = urequests.get(url)
+        headers = {"X-Pico-Key": PICO_API_KEY} if PICO_API_KEY else {}
+        res = urequests.get(url, headers=headers)
         status = getattr(res, "status_code", 200)
         if status != 200:
             print("HTTP", status, "from", url)

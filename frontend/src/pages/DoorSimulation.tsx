@@ -3,9 +3,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-    Lock, Unlock, Clock, RotateCcw, Timer, CalendarDays,
-    AlertTriangle, ChevronRight, Users, UserX, CheckCircle2,
-} from 'lucide-react';
+    LockKey, LockKeyOpen, Clock, ArrowCounterClockwise, Timer, CalendarCheck,
+    WarningOctagon, CaretRight, Users, UserMinus, CheckCircle, CircleNotch
+} from '@phosphor-icons/react';
 import { doorsApi, simClockApi } from '../api/client';
 import { toast } from '../components/ui/Toast';
 import type { DoorStatus, SimClockState } from '../api/types';
@@ -56,7 +56,7 @@ export default function DoorSimulation() {
     if (loading) {
         return (
             <div style={{ display: 'flex', justifyContent: 'center', padding: 60, color: 'var(--text-secondary)' }}>
-                <Clock size={24} className="spin" style={{ marginRight: 8 }} /> Loading door states…
+                <CircleNotch size={24} className="spin" style={{ marginRight: 8 }} /> Loading door states…
             </div>
         );
     }
@@ -120,22 +120,33 @@ export default function DoorSimulation() {
                         />
                     </div>
                     <div>
-                        <label style={{ fontSize: 12, color: 'var(--text-tertiary)', display: 'block', marginBottom: 4 }}>Hour</label>
-                        <input
-                            type="number" min={0} max={23} value={selHour}
-                            onChange={e => setSelHour(Math.max(0, Math.min(23, +e.target.value)))}
+                        <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-tertiary)', display: 'block', marginBottom: 4 }}>
+                            HOUR
+                        </label>
+                        <select
+                            value={selHour}
+                            onChange={e => setSelHour(Number(e.target.value))}
                             style={{
-                                width: 64, padding: '8px 12px', borderRadius: 8, fontSize: 14,
+                                padding: '8px 12px', borderRadius: 8, fontSize: 14,
                                 background: 'var(--bg-tertiary)', color: 'var(--text-main)',
                                 border: '1px solid var(--border-color)',
                             }}
-                        />
+                        >
+                            {Array.from({ length: 24 }, (_, i) => (
+                                <option key={i} value={i}>{i.toString().padStart(2, '0')}:00</option>
+                            ))}
+                        </select>
                     </div>
                     <div>
-                        <label style={{ fontSize: 12, color: 'var(--text-tertiary)', display: 'block', marginBottom: 4 }}>Minute</label>
+                        <label style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-tertiary)', display: 'block', marginBottom: 4 }}>
+                            MINUTE
+                        </label>
                         <input
-                            type="number" min={0} max={59} value={selMinute}
-                            onChange={e => setSelMinute(Math.max(0, Math.min(59, +e.target.value)))}
+                            type="number"
+                            min={0}
+                            max={59}
+                            value={selMinute}
+                            onChange={e => setSelMinute(Math.max(0, Math.min(59, Number(e.target.value))))}
                             style={{
                                 width: 64, padding: '8px 12px', borderRadius: 8, fontSize: 14,
                                 background: 'var(--bg-tertiary)', color: 'var(--text-main)',
@@ -144,10 +155,10 @@ export default function DoorSimulation() {
                         />
                     </div>
                     <button className="btn btn-primary" onClick={handleSetClock} style={{ padding: '8px 20px' }}>
-                        <Clock size={14} /> Set Time
+                        <Clock size={16} weight="duotone" /> Set Time
                     </button>
                     <button className="btn btn-secondary" onClick={handleResetClock} style={{ padding: '8px 20px' }}>
-                        <RotateCcw size={14} /> Reset to Real Time
+                        <ArrowCounterClockwise size={16} weight="bold" /> Reset to Real Time
                     </button>
                 </div>
             </div>
@@ -185,8 +196,8 @@ export default function DoorSimulation() {
                             }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
                                     {door.locked
-                                        ? <Lock size={22} style={{ color: '#ef4444', flexShrink: 0 }} />
-                                        : <Unlock size={22} style={{ color: '#22c55e', flexShrink: 0 }} />
+                                        ? <LockKey size={22} weight="duotone" style={{ color: '#ef4444', flexShrink: 0 }} />
+                                        : <LockKeyOpen size={22} weight="duotone" style={{ color: '#22c55e', flexShrink: 0 }} />
                                     }
                                     <div style={{ minWidth: 0 }}>
                                         <div style={{ fontSize: 16, fontWeight: 700, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -197,7 +208,7 @@ export default function DoorSimulation() {
                                         </div>
                                     </div>
                                 </div>
-                                <ChevronRight size={20} style={{ color: 'rgba(255,255,255,0.5)', flexShrink: 0 }} />
+                                <CaretRight size={20} weight="bold" style={{ color: 'rgba(255,255,255,0.5)', flexShrink: 0 }} />
                             </div>
 
                             <div style={{ padding: '14px 20px' }}>
@@ -206,7 +217,7 @@ export default function DoorSimulation() {
                                         fontSize: 12, color: 'var(--text-secondary)', marginBottom: 10,
                                         display: 'flex', alignItems: 'center', gap: 6,
                                     }}>
-                                        <CalendarDays size={13} />
+                                        <CalendarCheck size={14} weight="duotone" />
                                         {door.active_schedule.name} ({door.active_schedule.start_time}–{door.active_schedule.end_time})
                                     </div>
                                 ) : door.locked && (
@@ -214,22 +225,22 @@ export default function DoorSimulation() {
                                         fontSize: 12, color: 'var(--text-tertiary)', marginBottom: 10,
                                         display: 'flex', alignItems: 'center', gap: 6,
                                     }}>
-                                        <AlertTriangle size={13} />
+                                        <WarningOctagon size={14} weight="duotone" />
                                         No active schedule
                                     </div>
                                 )}
 
                                 <div style={{ display: 'flex', gap: 16, fontSize: 12, color: 'var(--text-secondary)' }}>
                                     <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                                        <CheckCircle2 size={13} style={{ color: '#22c55e' }} />
+                                        <CheckCircle size={14} weight="duotone" style={{ color: '#22c55e' }} />
                                         {door.attendance_count} present
                                     </span>
                                     <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                                        <Users size={13} style={{ color: '#f59e0b' }} />
+                                        <Users size={14} weight="duotone" style={{ color: '#f59e0b' }} />
                                         {door.visitor_count} visitors
                                     </span>
                                     <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                                        <UserX size={13} style={{ color: '#ef4444' }} />
+                                        <UserMinus size={14} weight="duotone" style={{ color: '#ef4444' }} />
                                         {door.unknown_count} unknown
                                     </span>
                                 </div>

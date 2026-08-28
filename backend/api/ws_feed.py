@@ -56,6 +56,22 @@ async def feed_websocket(websocket: WebSocket, camera_id: str):
     Streams annotated JPEG frames as binary messages.
     Uses the snapshot cache (never consumed) for reliable frame access.
     """
+    # Enforce WebSocket authentication
+    token = websocket.query_params.get("token")
+    if not token:
+        logger.warning(f"WebSocket rejected for camera {camera_id}: Missing authentication token.")
+        await websocket.close(code=4001, reason="Unauthorized: Missing token")
+        return
+
+    try:
+        import jwt
+        from backend.api.auth import JWT_SECRET, JWT_ALGORITHM
+        jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    except Exception as auth_err:
+        logger.warning(f"WebSocket auth failed for camera {camera_id}: {auth_err}")
+        await websocket.close(code=4001, reason="Unauthorized: Invalid token")
+        return
+
     # Resolve Firestore camera ID to pipeline camera ID
     pipeline_camera_id = _resolve_camera_id(camera_id)
     if pipeline_camera_id != camera_id:

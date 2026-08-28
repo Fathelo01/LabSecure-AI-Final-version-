@@ -2,9 +2,9 @@
 
 import { useState, useEffect } from 'react';
 import {
-    ShieldCheck, ShieldX, UserX, AlertTriangle,
-    Activity, Camera, Clock, TrendingUp, Wifi, WifiOff,
-} from 'lucide-react';
+    ShieldCheck, ShieldSlash, UserMinus, WarningOctagon,
+    Pulse, VideoCamera, Clock, TrendUp, WifiHigh, WifiSlash, ChartBar
+} from '@phosphor-icons/react';
 import { eventsApi, camerasApi } from '../api/client';
 import type { SystemEvent, EventStats, CameraHealth, CameraConfig } from '../api/types';
 
@@ -115,11 +115,11 @@ function describeEvent(event: SystemEvent): string {
     }
 }
 
-const eventIcons: Record<string, typeof ShieldCheck> = {
+const eventIcons: Record<string, any> = {
     access_granted: ShieldCheck,
-    access_denied: ShieldX,
-    unknown_face: UserX,
-    anomaly_alert: AlertTriangle,
+    access_denied: ShieldSlash,
+    unknown_face: UserMinus,
+    anomaly_alert: WarningOctagon,
 };
 
 const severityColors: Record<string, string> = {
@@ -204,7 +204,7 @@ export default function InsightsDashboard() {
                             <div className="stat-value" style={{ color: 'var(--color-success)' }}>{accessGranted}</div>
                         </div>
                         <div style={{ padding: 10, borderRadius: 10, background: 'rgba(34,197,94,0.1)' }}>
-                            <ShieldCheck size={20} style={{ color: 'var(--color-success)' }} />
+                            <ShieldCheck size={24} weight="duotone" style={{ color: 'var(--color-success)' }} />
                         </div>
                     </div>
                 </div>
@@ -215,7 +215,7 @@ export default function InsightsDashboard() {
                             <div className="stat-value" style={{ color: 'var(--color-danger)' }}>{accessDenied}</div>
                         </div>
                         <div style={{ padding: 10, borderRadius: 10, background: 'rgba(239,68,68,0.1)' }}>
-                            <ShieldX size={20} style={{ color: 'var(--color-danger)' }} />
+                            <ShieldSlash size={24} weight="duotone" style={{ color: 'var(--color-danger)' }} />
                         </div>
                     </div>
                 </div>
@@ -226,7 +226,7 @@ export default function InsightsDashboard() {
                             <div className="stat-value" style={{ color: 'var(--color-warning)' }}>{unknownFaces}</div>
                         </div>
                         <div style={{ padding: 10, borderRadius: 10, background: 'rgba(245,158,11,0.1)' }}>
-                            <UserX size={20} style={{ color: 'var(--color-warning)' }} />
+                            <UserMinus size={24} weight="duotone" style={{ color: 'var(--color-warning)' }} />
                         </div>
                     </div>
                 </div>
@@ -239,7 +239,7 @@ export default function InsightsDashboard() {
                             </div>
                         </div>
                         <div style={{ padding: 10, borderRadius: 10, background: 'rgba(239,68,68,0.1)' }}>
-                            <AlertTriangle size={20} style={{ color: 'var(--color-danger)' }} />
+                            <WarningOctagon size={24} weight="duotone" style={{ color: 'var(--color-danger)' }} />
                         </div>
                     </div>
                 </div>
@@ -252,7 +252,7 @@ export default function InsightsDashboard() {
                 <div className="card">
                     <div className="card-body">
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20 }}>
-                            <TrendingUp size={16} style={{ color: 'var(--color-accent)' }} />
+                            <TrendUp size={18} weight="duotone" style={{ color: 'var(--color-accent)' }} />
                             <span style={{ fontWeight: 600, fontSize: 14, color: 'var(--text-main)' }}>
                                 Access Breakdown
                             </span>
@@ -265,7 +265,7 @@ export default function InsightsDashboard() {
                 <div className="card">
                     <div className="card-body">
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                            <Activity size={16} style={{ color: 'var(--color-accent)' }} />
+                            <ChartBar size={18} weight="duotone" style={{ color: 'var(--color-accent)' }} />
                             <span style={{ fontWeight: 600, fontSize: 14, color: 'var(--text-main)' }}>
                                 Events by Type
                             </span>
@@ -282,7 +282,7 @@ export default function InsightsDashboard() {
                 <div className="card">
                     <div className="card-body">
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-                            <Clock size={16} style={{ color: 'var(--color-accent)' }} />
+                            <Clock size={18} weight="duotone" style={{ color: 'var(--color-accent)' }} />
                             <span style={{ fontWeight: 600, fontSize: 14, color: 'var(--text-main)' }}>
                                 Recent Activity
                             </span>
@@ -293,12 +293,12 @@ export default function InsightsDashboard() {
                             </div>
                         ) : (
                             recent.map(event => {
-                                const Icon = eventIcons[event.type] || Activity;
+                                const Icon = eventIcons[event.type] || Pulse;
                                 const sev = event.severity;
                                 return (
                                     <div key={event.id} className="event-row">
                                         <div className={`event-icon ${sev}`}>
-                                            <Icon size={15} />
+                                            <Icon size={16} weight="duotone" />
                                         </div>
                                         <div className="event-content">
                                             <div className="event-type">
@@ -326,7 +326,7 @@ export default function InsightsDashboard() {
                     <div className="card-body">
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                <Camera size={16} style={{ color: 'var(--color-accent)' }} />
+                                <VideoCamera size={18} weight="duotone" style={{ color: 'var(--color-accent)' }} />
                                 <span style={{ fontWeight: 600, fontSize: 14, color: 'var(--text-main)' }}>
                                     Camera Status
                                 </span>
@@ -351,7 +351,7 @@ export default function InsightsDashboard() {
                                         border: '1px solid var(--border-primary)',
                                     }}>
                                         <div style={{ color: cam.connected ? 'var(--color-success)' : 'var(--color-danger)' }}>
-                                            {cam.connected ? <Wifi size={15} /> : <WifiOff size={15} />}
+                                            {cam.connected ? <WifiHigh size={18} weight="duotone" /> : <WifiSlash size={18} weight="duotone" />}
                                         </div>
                                         <div style={{ flex: 1, minWidth: 0 }}>
                                             <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-main)',

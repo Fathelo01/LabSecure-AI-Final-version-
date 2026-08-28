@@ -5,8 +5,10 @@ Initializes all subsystems and mounts API routers.
 
 import logging
 from contextlib import asynccontextmanager
+from typing import Optional
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.config import get_config
@@ -96,49 +98,11 @@ async def lifespan(app: FastAPI):
 
     # ── Initialize Vision Pipeline ────────────────────────
     try:
-        import numpy as np
         from backend.vision.pipeline import VisionPipeline
-        from backend.db.repositories import UserRepository
+        from backend.services.face_db_manager import load_face_database
 
-        # Load enrolled face descriptors from Firestore at startup
-        def _load_face_database() -> tuple[dict, dict]:
-            """Fetch all enrolled users' descriptors from Firestore (512-dim only)."""
-            face_db: dict[str, np.ndarray] = {}
-            user_info_map: dict[str, dict] = {}
-            skipped = 0
-            try:
-                descriptors = UserRepository.get_all_descriptors()
-                for entry in descriptors:
-                    uid = entry["user_id"]
-                    desc = entry.get("descriptor")
-                    if not desc or len(desc) == 0:
-                        continue
-                    if len(desc) != 512:
-                        # Old face-api.js 128-dim descriptors are incompatible with InsightFace.
-                        # Skip them — user must re-enroll via the app to generate a 512-dim embedding.
-                        skipped += 1
-                        logger.warning(
-                            f"Skipping {len(desc)}-dim descriptor for user {uid!r} "
-                            f"('{entry.get('name', '?')}') — re-enroll to fix recognition."
-                        )
-                        continue
-                    face_db[uid] = np.array(desc, dtype=np.float32)
-                    user_info_map[uid] = {
-                        "name": entry.get("name", "Unknown"),
-                        "role": entry.get("role", ""),
-                    }
-            except Exception as db_err:
-                logger.warning(f"Could not load face descriptors from Firestore: {db_err}")
-            if skipped:
-                logger.warning(
-                    f"{skipped} descriptor(s) skipped (wrong dimension). "
-                    "Re-enroll those users via the app to restore recognition."
-                )
-            return face_db, user_info_map
-
-
-        face_db, user_info_map = _load_face_database()
-        logger.info(f"✓ Loaded {len(face_db)} face descriptor(s) from Firestore")
+        face_db, user_info_map = load_face_database()
+        logger.info(f"✓ Loaded {len(face_db)} face descriptor(s) from Firestore (Users & Guests)")
 
         dependencies.vision_pipeline = VisionPipeline(
             face_database=face_db,
@@ -179,7 +143,7 @@ async def lifespan(app: FastAPI):
             data = doc.to_dict()
             if "face_descriptor" in data and "face_descriptor_encrypted" not in data:
                 desc = data["face_descriptor"]
-                if desc and isinstance(desc, list) and len(desc) == 512:
+                if desc and isinstance(desc, list) and len(desc) in (128, 512):
                     embedding_arr = np.array(desc, dtype=np.float32)
                     serialized = BiometricEncryptor.serialize_embedding(embedding_arr)
                     encrypted_payload = encryptor.encrypt(serialized)
@@ -200,8 +164,8 @@ async def lifespan(app: FastAPI):
                 desc_str = data["face_descriptor"]
                 if desc_str and isinstance(desc_str, str):
                     try:
-                        desc = [float(x) for x in desc_str.split(",")]
-                        if len(desc) == 512:
+                        desc = [float(x) for x in desc_str.split(",") if x.strip()]
+                        if len(desc) in (128, 512):
                             embedding_arr = np.array(desc, dtype=np.float32)
                             serialized = BiometricEncryptor.serialize_embedding(embedding_arr)
                             encrypted_payload = encryptor.encrypt(serialized)
@@ -212,6 +176,15 @@ async def lifespan(app: FastAPI):
                             migrated_guests += 1
                     except Exception:
                         pass
+                elif isinstance(desc_str, list) and len(desc_str) in (128, 512):
+                    embedding_arr = np.array(desc_str, dtype=np.float32)
+                    serialized = BiometricEncryptor.serialize_embedding(embedding_arr)
+                    encrypted_payload = encryptor.encrypt(serialized)
+                    db.collection("guests").document(doc.id).update({
+                        "face_descriptor_encrypted": encrypted_payload,
+                        "face_descriptor": firestore.DELETE_FIELD,
+                    })
+                    migrated_guests += 1
         if migrated_guests > 0:
             logger.info(f"✓ Migrated {migrated_guests} guest face descriptors to encrypted format.")
     except Exception as migration_err:
@@ -365,6 +338,22 @@ def health_check():
         "camera_monitor": dependencies.camera_monitor is not None,
         "access_controller": dependencies.access_controller is not None,
     }
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    """Mask raw internal stack traces while logging full details for security auditing."""
+    if isinstance(exc, HTTPException):
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.detail},
+            headers=exc.headers,
+        )
+    logger.exception(f"Unhandled server error on {request.method} {request.url.path}: {exc}")
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "An internal server error occurred. The incident has been recorded for security audit."},
+    )
 
 
 # ── Production Static Frontend (SPA) ──────────────────────

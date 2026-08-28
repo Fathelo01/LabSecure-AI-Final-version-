@@ -15,45 +15,24 @@ app:
 
 # Firebase Configuration
 firebase:
-  credentials_path: "face-recognition-27d15-firebase-adminsdk-fbsvc-d6c453e325.json"
+  credentials_path: "firebase-service-account.json"
   project_id: "face-recognition-27d15"
   storage_bucket: "face-recognition-27d15.firebasestorage.app"
 
 # Camera Configuration
+# Local hardware webcam is enabled by default.
+# All IP / RTSP / NVR cameras are registered dynamically via the Camera Management UI.
 cameras:
-  - id: "cam_ip_01"
-    name: "Lab Entrance Camera"
-    type: "ip"
-    url: "rtsp://192.168.1.101:554/stream1"
-    static_ip: "192.168.1.101"
-    switch_port: 1
-    enabled: false
-
-  - id: "cam_ip_02"
-    name: "Lab Interior Camera"
-    type: "ip"
-    url: "rtsp://192.168.1.102:554/stream1"
-    static_ip: "192.168.1.102"
-    switch_port: 2
-    enabled: false
-
-  - id: "cam_axis_01"
-    name: "Axis P1447-LE"
-    type: "ip"
-    url: "${AXIS_CAM_URL:-rtsp://root:admin12345$_@192.168.0.90:554/axis-media/media.amp}"
-    static_ip: "192.168.0.90"
-    switch_port: 3
-    enabled: true
-
   - id: "cam_webcam"
-    name: "Laptop Webcam"
+    name: "Default Webcam"
     type: "webcam"
     device_index: 0
     enabled: true
 
 # Network Monitoring
+# Configure switch_ip if an actual managed PoE switch is present on the network.
 network:
-  switch_ip: "192.168.1.1"
+  switch_ip: ""
   ping_interval_seconds: 30
   ping_timeout_seconds: 2
 

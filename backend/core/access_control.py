@@ -173,16 +173,25 @@ class AccessController:
                 )
 
             if guest.valid_until:
-                expiry_with_grace = guest.valid_until + self.guest_grace_period
-                if now > expiry_with_grace:
-                    return AccessDecision(
-                        granted=False,
-                        reason=f"Guest access expired at {guest.valid_until}",
-                        event_type=EventType.GUEST_EXPIRED,
-                        user_id=guest_id,
-                        role="guest",
-                        liveness_score=liveness_score,
-                    )
+                vu = guest.valid_until
+                if isinstance(vu, str):
+                    try:
+                        vu = datetime.fromisoformat(vu.replace("Z", "+00:00"))
+                    except Exception:
+                        pass
+                if isinstance(vu, datetime):
+                    vu_utc = vu.astimezone(timezone.utc) if vu.tzinfo is not None else vu.replace(tzinfo=timezone.utc)
+                    now_utc = now.astimezone(timezone.utc) if getattr(now, "tzinfo", None) is not None else now.replace(tzinfo=timezone.utc)
+                    expiry_with_grace = vu_utc + self.guest_grace_period
+                    if now_utc > expiry_with_grace:
+                        return AccessDecision(
+                            granted=False,
+                            reason=f"Guest access expired at {guest.valid_until}",
+                            event_type=EventType.GUEST_EXPIRED,
+                            user_id=guest_id,
+                            role="guest",
+                            liveness_score=liveness_score,
+                        )
 
             return AccessDecision(
                 granted=True,

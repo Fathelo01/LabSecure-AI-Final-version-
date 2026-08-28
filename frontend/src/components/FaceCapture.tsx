@@ -6,7 +6,7 @@
  */
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Camera, Check, Loader2, RotateCcw } from 'lucide-react';
+import { Camera, Check, CircleNotch, ArrowCounterClockwise } from '@phosphor-icons/react';
 import { camerasApi, createFeedSocket } from '../api/client';
 
 interface FaceCaptureProps {
@@ -227,7 +227,7 @@ export default function FaceCapture({ onCapture, onSkip, multiAngle = true }: Fa
             <div style={{ textAlign: 'center', padding: '40px 20px' }}>
                 <div style={{ color: 'var(--color-danger)', marginBottom: 16 }}>{error}</div>
                 <button className="btn btn-secondary" onClick={() => setError(null)} style={{ marginRight: 8 }}>
-                    <RotateCcw size={14} /> Retry
+                    <ArrowCounterClockwise size={16} weight="bold" /> Retry
                 </button>
                 <button className="btn btn-secondary" onClick={onSkip}>Skip</button>
             </div>
@@ -243,7 +243,7 @@ export default function FaceCapture({ onCapture, onSkip, multiAngle = true }: Fa
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     margin: '0 auto 20px',
                 }}>
-                    <Check size={40} />
+                    <Check size={40} weight="bold" />
                 </div>
                 <h3 style={{ margin: '0 0 8px', color: 'var(--text-main)' }}>Enrollment Complete!</h3>
                 <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
@@ -293,9 +293,9 @@ export default function FaceCapture({ onCapture, onSkip, multiAngle = true }: Fa
                                     cursor: 'pointer', transition: 'all 0.2s ease',
                                 }}
                             >
-                                {angle.captured ? <Check size={12} /> : <span>{angle.emoji}</span>}
+                                {angle.captured ? <Check size={12} weight="bold" /> : <span>{angle.emoji}</span>}
                                 {angle.label}
-                                {angle.captured && <RotateCcw size={10} style={{ marginLeft: 2, opacity: 0.6 }} />}
+                                {angle.captured && <ArrowCounterClockwise size={10} weight="bold" style={{ marginLeft: 2, opacity: 0.6 }} />}
                             </button>
                         ))}
                     </div>
@@ -308,79 +308,101 @@ export default function FaceCapture({ onCapture, onSkip, multiAngle = true }: Fa
                     textAlign: 'center', marginBottom: 10, padding: '10px 16px',
                     background: 'var(--color-primary-bg)', borderRadius: 10,
                     color: 'var(--color-primary)', fontSize: 14, fontWeight: 600,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                    letterSpacing: '0.01em',
                 }}>
-                    <span style={{ fontSize: 20 }}>{currentAngle.emoji}</span>
-                    {currentAngle.instruction}
+                    <span style={{ fontSize: 18, marginRight: 6 }}>{currentAngle?.emoji}</span>
+                    {currentAngle?.instruction}
                 </div>
             )}
 
-            {/* Camera Selector Dropdown */}
-            {backendCameras.length > 0 && (
-                <div style={{ marginBottom: 16 }}>
-                    <select 
-                        className="form-select" 
-                        value={selectedCamera} 
-                        onChange={e => { setSelectedCamera(e.target.value); setError(null); }}
-                        style={{ width: '100%', padding: '8px 12px', borderRadius: 8 }}
-                    >
-                        <option value="local">💻 Local Webcam (Loads in Browser)</option>
-                        {backendCameras.map(cam => (
-                            <option key={cam.id} value={cam.id}>🎥 Backend: {cam.name || cam.id}</option>
-                        ))}
-                    </select>
-                    {selectedCamera === 'local' && (
-                        <p style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4, marginLeft: 4 }}>
-                            Windows only allows one app to lock the camera. If this fails, select a Backend option.
-                        </p>
-                    )}
-                    {selectedCamera !== 'local' && localUnavailable && (
-                        <p style={{ fontSize: 11, color: 'var(--color-warning, #d97706)', marginTop: 4, marginLeft: 4 }}>
-                            Local webcam is in use by the recognition pipeline — switched to the backend camera feed.
-                        </p>
-                    )}
-                </div>
-            )}
+            {/* Viewfinder container */}
+            <div className="face-viewfinder-container" style={{ position: 'relative', borderRadius: 12, overflow: 'hidden', background: '#000', aspectRatio: '4/3', maxHeight: 360 }}>
+                {/* Local webcam video */}
+                <video
+                    ref={videoRef}
+                    playsInline
+                    muted
+                    style={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                        display: (selectedCamera === 'local' && !localUnavailable) ? 'block' : 'none',
+                        transform: 'scaleX(-1)',
+                    }}
+                />
 
-            {/* Camera viewport */}
-            <div style={{ position: 'relative', borderRadius: 12, overflow: 'hidden', background: '#000', aspectRatio: '4/3', maxHeight: 360 }}>
-                {selectedCamera === 'local' ? (
-                    <video
-                        ref={videoRef}
-                        autoPlay playsInline muted
-                        style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }}
-                    />
-                ) : (
-                    <img
-                        ref={imgRef}
-                        src={backendFrameUrl || ''}
-                        alt="Backend camera stream"
-                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                    />
-                )}
+                {/* Backend camera MJPEG frame stream fallback */}
+                <img
+                    ref={imgRef}
+                    alt="Camera feed"
+                    src={backendFrameUrl || undefined}
+                    style={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                        display: (selectedCamera !== 'local' || localUnavailable) && backendFrameUrl ? 'block' : 'none',
+                    }}
+                />
 
-                {/* Oval guide drawn with CSS (no canvas needed) */}
-                {cameraReady && (
+                {/* Oval guide overlay */}
+                <div style={{
+                    position: 'absolute', inset: 0,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    pointerEvents: 'none',
+                }}>
                     <div style={{
-                        position: 'absolute', inset: 0,
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        pointerEvents: 'none',
-                    }}>
-                        <div style={{
-                            width: '55%', paddingBottom: '70%',
-                            border: `3px dashed rgba(99, 179, 237, 0.7)`,
-                            borderRadius: '50%',
-                            boxShadow: '0 0 0 2000px rgba(0,0,0,0.35)',
-                        }} />
-                    </div>
-                )}
+                        width: '56%', height: '74%',
+                        borderRadius: '50%',
+                        border: `3px dashed ${allCaptured ? 'var(--color-success)' : 'rgba(59, 130, 246, 0.7)'}`,
+                        boxShadow: '0 0 0 9999px rgba(10, 15, 29, 0.45)',
+                        transition: 'border-color 0.3s ease',
+                    }} />
+                </div>
 
-                {/* Flash overlay */}
+                {/* Flash effect on capture */}
                 {flashActive && (
                     <div style={{
-                        position: 'absolute', inset: 0, background: 'white',
-                        opacity: 0.75, pointerEvents: 'none',
+                        position: 'absolute', inset: 0,
+                        background: 'white', opacity: 0.8,
+                        animation: 'fade-out 0.25s forwards',
+                        pointerEvents: 'none',
                     }} />
+                )}
+
+                {/* Camera selector pills (top-left) */}
+                {(backendCameras.length > 0) && (
+                    <div style={{
+                        position: 'absolute', top: 10, left: 10,
+                        display: 'flex', gap: 4, zIndex: 10,
+                    }}>
+                        {!localUnavailable && (
+                            <button
+                                type="button"
+                                onClick={() => setSelectedCamera('local')}
+                                style={{
+                                    padding: '3px 8px', borderRadius: 6, fontSize: 11, fontWeight: 600,
+                                    background: selectedCamera === 'local' ? 'var(--color-primary)' : 'rgba(0,0,0,0.6)',
+                                    color: 'white', border: 'none', cursor: 'pointer', backdropFilter: 'blur(4px)',
+                                }}
+                            >
+                                Local Cam
+                            </button>
+                        )}
+                        {backendCameras.map(c => (
+                            <button
+                                key={c.id}
+                                type="button"
+                                onClick={() => setSelectedCamera(c.id)}
+                                style={{
+                                    padding: '3px 8px', borderRadius: 6, fontSize: 11, fontWeight: 600,
+                                    background: selectedCamera === c.id ? 'var(--color-primary)' : 'rgba(0,0,0,0.6)',
+                                    color: 'white', border: 'none', cursor: 'pointer', backdropFilter: 'blur(4px)',
+                                }}
+                            >
+                                {c.name}
+                            </button>
+                        ))}
+                    </div>
                 )}
 
                 {/* Camera loading state */}
@@ -390,7 +412,7 @@ export default function FaceCapture({ onCapture, onSkip, multiAngle = true }: Fa
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                         color: 'var(--text-secondary)', gap: 8,
                     }}>
-                        <Loader2 size={24} className="spin" />
+                        <CircleNotch size={24} className="spin" />
                         <span>Starting camera…</span>
                     </div>
                 )}
@@ -414,7 +436,7 @@ export default function FaceCapture({ onCapture, onSkip, multiAngle = true }: Fa
                 {multiAngle ? (
                     allCaptured ? (
                         <button className="btn btn-primary" onClick={handleFinishMultiAngle}>
-                            <Check size={16} /> Complete Enrollment ({capturedCount} angles)
+                            <Check size={16} weight="bold" /> Complete Enrollment ({capturedCount} angles)
                         </button>
                     ) : (
                         <button
@@ -423,8 +445,8 @@ export default function FaceCapture({ onCapture, onSkip, multiAngle = true }: Fa
                             disabled={!cameraReady || capturing}
                         >
                             {capturing
-                                ? <><Loader2 size={16} className="spin" /> Capturing…</>
-                                : <><Camera size={16} /> Capture {currentAngle?.label} ({capturedCount + 1}/{angles.length})</>
+                                ? <><CircleNotch size={16} className="spin" /> Capturing…</>
+                                : <><Camera size={16} weight="duotone" /> Capture {currentAngle?.label} ({capturedCount + 1}/{angles.length})</>
                             }
                         </button>
                     )
@@ -435,8 +457,8 @@ export default function FaceCapture({ onCapture, onSkip, multiAngle = true }: Fa
                         disabled={!cameraReady || capturing}
                     >
                         {capturing
-                            ? <><Loader2 size={16} className="spin" /> Capturing…</>
-                            : <><Camera size={16} /> Capture Face</>
+                            ? <><CircleNotch size={16} className="spin" /> Capturing…</>
+                            : <><Camera size={16} weight="duotone" /> Capture Face</>
                         }
                     </button>
                 )}

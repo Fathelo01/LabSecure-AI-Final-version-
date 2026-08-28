@@ -1,7 +1,7 @@
 /* LoginPage.tsx — Admin login screen */
 
 import { useState } from 'react';
-import { Lock, User, LogIn, Loader2 } from 'lucide-react';
+import { LockKey, User, SignIn, CircleNotch, Eye, EyeSlash } from '@phosphor-icons/react';
 import { authApi } from '../api/client';
 import { establishSession } from '../api/authSession';
 
@@ -12,6 +12,7 @@ interface LoginPageProps {
 export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
+    const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -56,7 +57,7 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                         margin: '0 auto 16px'
                     }}>
-                        <Lock size={32} />
+                        <LockKey size={32} weight="duotone" />
                     </div>
                     <h1 style={{ fontSize: 24, fontWeight: 700, margin: '0 0 8px', color: 'var(--text-main)' }}>
                         LabSecure AI
@@ -80,7 +81,7 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
                     <div className="form-group">
                         <label className="form-label">Username</label>
                         <div style={{ position: 'relative' }}>
-                            <User size={18} style={{ position: 'absolute', left: 12, top: 11, color: 'var(--text-tertiary)' }} />
+                            <User size={18} weight="duotone" style={{ position: 'absolute', left: 12, top: 11, color: 'var(--text-tertiary)' }} />
                             <input
                                 type="text"
                                 className="form-input"
@@ -95,17 +96,39 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
 
                     <div className="form-group">
                         <label className="form-label">Password</label>
-                        <div style={{ position: 'relative' }}>
-                            <Lock size={18} style={{ position: 'absolute', left: 12, top: 11, color: 'var(--text-tertiary)' }} />
+                        <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                            <LockKey size={18} weight="duotone" style={{ position: 'absolute', left: 12, top: 11, color: 'var(--text-tertiary)', pointerEvents: 'none' }} />
                             <input
-                                type="password"
+                                type={showPassword ? 'text' : 'password'}
                                 className="form-input"
-                                style={{ paddingLeft: 40 }}
+                                style={{ paddingLeft: 40, paddingRight: 40 }}
                                 placeholder="Enter password"
                                 value={password}
                                 onChange={e => setPassword(e.target.value)}
                                 required
                             />
+                            <button
+                                type="button"
+                                onClick={() => setShowPassword(prev => !prev)}
+                                title={showPassword ? 'Hide password' : 'Show password'}
+                                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                style={{
+                                    position: 'absolute',
+                                    right: 10,
+                                    top: '50%',
+                                    transform: 'translateY(-50%)',
+                                    background: 'transparent',
+                                    border: 'none',
+                                    color: 'var(--text-tertiary)',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    padding: 4,
+                                }}
+                            >
+                                {showPassword ? <EyeSlash size={18} weight="duotone" /> : <Eye size={18} weight="duotone" />}
+                            </button>
                         </div>
                     </div>
 
@@ -115,7 +138,7 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
                         style={{ width: '100%', marginTop: 8, height: 44 }}
                         disabled={loading}
                     >
-                        {loading ? <Loader2 size={18} className="spin" /> : <LogIn size={18} />}
+                        {loading ? <CircleNotch size={18} className="spin" /> : <SignIn size={18} weight="bold" />}
                         {loading ? 'Signing in...' : 'Sign In'}
                     </button>
                 </form>

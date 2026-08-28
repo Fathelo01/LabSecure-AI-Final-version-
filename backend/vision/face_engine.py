@@ -53,6 +53,13 @@ class FaceEngine:
         self._initialized = False
         self._inference_lock = threading.Lock()
 
+    @property
+    def embedding_dimension(self) -> int:
+        """Returns expected embedding dimension (128 for SFace, 512 for InsightFace)."""
+        if self.engine_type in ("sface", "commercial"):
+            return 128
+        return 512
+
     def _ensure_models_exist(self):
         """Ensure YuNet and SFace ONNX models exist in backend/models/."""
         MODELS_DIR.mkdir(parents=True, exist_ok=True)

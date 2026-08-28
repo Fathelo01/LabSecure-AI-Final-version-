@@ -11,7 +11,9 @@ services:
       - "8000:8000"
     environment:
       - LABSECURE_JWT_SECRET=${LABSECURE_JWT_SECRET:-labsecure_production_secret_change_me}
-      - AXIS_CAM_URL=${AXIS_CAM_URL:-http://192.168.1.55/mjpg/video.mjpg}
+      - LABSECURE_MASTER_KEY=${LABSECURE_MASTER_KEY}
+      - PICO_API_KEY=${PICO_API_KEY}
+      - AXIS_CAM_URL=${AXIS_CAM_URL:-}
       - ADMIN_DEFAULT_USER=${ADMIN_DEFAULT_USER:-admin}
       - ADMIN_DEFAULT_PASS=${ADMIN_DEFAULT_PASS:-admin123}
     volumes:

@@ -3,7 +3,7 @@
    Mount <ConfirmHost /> once at the app root. */
 
 import { useEffect, useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { WarningOctagon } from '@phosphor-icons/react';
 
 export type ConfirmOptions = {
     title?: string;
@@ -58,7 +58,7 @@ export function ConfirmHost() {
             <div className="modal confirm-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 420 }}>
                 <div className="modal-body" style={{ textAlign: 'center', paddingTop: 28 }}>
                     <div className={`confirm-icon ${danger ? 'danger' : 'info'}`}>
-                        <AlertTriangle size={26} />
+                        <WarningOctagon size={28} weight="duotone" />
                     </div>
                     <h2 className="confirm-title">{pending.title || 'Are you sure?'}</h2>
                     {pending.message && <p className="confirm-message">{pending.message}</p>}

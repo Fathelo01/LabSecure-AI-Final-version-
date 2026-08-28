@@ -18,14 +18,14 @@ router = APIRouter(prefix="/api/schedules", tags=["Schedules"])
 
 
 @router.get("/", response_model=list[ScheduleModel])
-def list_schedules(active_only: bool = False):
-    """List all schedules."""
+def list_schedules(active_only: bool = False, current_admin: AdminModel = Depends(get_current_admin)):
+    """List all schedules (requires admin authentication)."""
     return ScheduleRepository.get_all(active_only=active_only)
 
 
 @router.get("/{schedule_id}", response_model=ScheduleModel)
-def get_schedule(schedule_id: str):
-    """Get a single schedule by ID."""
+def get_schedule(schedule_id: str, current_admin: AdminModel = Depends(get_current_admin)):
+    """Get a single schedule by ID (requires admin authentication)."""
     schedule = ScheduleRepository.get_by_id(schedule_id)
     if not schedule:
         raise HTTPException(status_code=404, detail="Schedule not found")

@@ -8,10 +8,15 @@ import sys
 import base64
 import hashlib
 import hmac
+import logging
+import secrets
+from pathlib import Path
 from typing import Optional
 
 from Crypto.Cipher import AES
 from Crypto.Random import get_random_bytes
+
+logger = logging.getLogger(__name__)
 
 
 def _load_key_from_windows_registry() -> Optional[str]:
@@ -29,6 +34,47 @@ def _load_key_from_windows_registry() -> Optional[str]:
             return value or None
     except OSError:
         return None
+
+
+def _load_or_create_master_key() -> bytes:
+    """
+    Load or generate the 32-byte AES-256 master key in priority order:
+    1. LABSECURE_MASTER_KEY environment variable (64-char hex)
+    2. Windows Registry HKCU\\Environment
+    3. Persistent local key file (.master.key)
+    4. Auto-generated cryptographically secure 256-bit key (saved to .master.key)
+    """
+    # 1. Environment variable
+    env_key = os.environ.get("LABSECURE_MASTER_KEY")
+    if env_key and len(env_key.strip()) == 64:
+        return bytes.fromhex(env_key.strip())
+
+    # 2. Windows registry
+    reg_key = _load_key_from_windows_registry()
+    if reg_key and len(reg_key.strip()) == 64:
+        return bytes.fromhex(reg_key.strip())
+
+    # 3. Persistent local key file
+    key_file = Path(__file__).parent / ".master.key"
+    if key_file.exists():
+        try:
+            saved_key = key_file.read_text(encoding="utf-8").strip()
+            if len(saved_key) == 64:
+                return bytes.fromhex(saved_key)
+        except Exception:
+            pass
+
+    # 4. Auto-generate secure 256-bit key and save with restricted permissions
+    new_key_hex = secrets.token_hex(32)
+    try:
+        key_file.write_text(new_key_hex, encoding="utf-8")
+        if sys.platform != "win32":
+            key_file.chmod(0o600)
+        logger.info(f"Generated new Biometric Master Key persisted at {key_file.name}")
+    except Exception as e:
+        logger.warning(f"Could not write master key file ({e}). Using in-memory key.")
+
+    return bytes.fromhex(new_key_hex)
 
 
 class BiometricEncryptor:
@@ -52,18 +98,12 @@ class BiometricEncryptor:
         Initialize with a master key.
         
         Args:
-            master_key: 32-byte key. If None, reads from LABSECURE_MASTER_KEY env var (hex encoded).
+            master_key: 32-byte key. If None, resolves key automatically.
         """
         if master_key:
             self._master_key = master_key
         else:
-            key_hex = os.environ.get("LABSECURE_MASTER_KEY") or _load_key_from_windows_registry()
-            if not key_hex:
-                raise ValueError(
-                    "No encryption key provided. Set LABSECURE_MASTER_KEY environment variable "
-                    "with a 64-character hex string (32 bytes)."
-                )
-            self._master_key = bytes.fromhex(key_hex)
+            self._master_key = _load_or_create_master_key()
 
         if len(self._master_key) != self.KEY_SIZE:
             raise ValueError(f"Master key must be exactly {self.KEY_SIZE} bytes (got {len(self._master_key)})")

@@ -95,7 +95,8 @@ def _resolve_teacher_user_id(username: str) -> Optional[str]:
 
 def create_access_token(data: dict):
     to_encode = data.copy()
-    expire = datetime.utcnow() + timedelta(hours=JWT_EXPIRATION_HOURS)
+    from datetime import timezone
+    expire = datetime.now(timezone.utc) + timedelta(hours=JWT_EXPIRATION_HOURS)
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
@@ -183,7 +184,10 @@ async def list_admins(current_admin: AdminModel = Depends(get_current_admin)):
 
 @router.post("/admins", response_model=AdminModel, status_code=201)
 async def create_admin(data: AdminCreate, current_admin: AdminModel = Depends(get_current_admin)):
-    """Create a new admin account (requires login)."""
+    """Create a new admin account (requires admin role)."""
+    if current_admin.role != "admin":
+        raise HTTPException(status_code=403, detail="Superadmin privilege required to create admin accounts.")
+
     existing = AdminRepository.get_by_username(data.username)
     if existing:
         raise HTTPException(status_code=400, detail="Username already exists")
@@ -201,7 +205,10 @@ async def create_admin(data: AdminCreate, current_admin: AdminModel = Depends(ge
 
 @router.delete("/admins/{admin_id}")
 async def delete_admin(admin_id: str, current_admin: AdminModel = Depends(get_current_admin)):
-    """Delete an admin account."""
+    """Delete an admin account (requires admin role)."""
+    if current_admin.role != "admin":
+        raise HTTPException(status_code=403, detail="Superadmin privilege required to delete admin accounts.")
+
     if current_admin.id == admin_id:
         raise HTTPException(status_code=400, detail="Cannot delete your own account")
         

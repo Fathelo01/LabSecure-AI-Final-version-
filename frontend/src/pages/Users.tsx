@@ -1,7 +1,7 @@
 /* Users.tsx — User Management with CRUD + face enrollment via webcam */
 
 import { useState, useEffect } from 'react';
-import { Plus, Pencil, Trash2, Search, Camera, X, Loader2 } from 'lucide-react';
+import { Plus, PencilSimple, Trash, MagnifyingGlass, Camera, X, CircleNotch } from '@phosphor-icons/react';
 import FaceCapture from '../components/FaceCapture';
 import { usersApi } from '../api/client';
 import { confirmDialog } from '../components/ui/ConfirmDialog';
@@ -128,7 +128,7 @@ export default function UsersPage() {
             <div className="page-toolbar">
                 <div className="flex flex-col gap-3" style={{ flex: 1, maxWidth: 440 }}>
                     <div className="search-box" style={{ width: '100%' }}>
-                        <Search />
+                        <MagnifyingGlass size={18} weight="duotone" />
                         <input className="form-input" placeholder="Search users..." value={search}
                             onChange={e => setSearch(e.target.value)} />
                     </div>
@@ -139,7 +139,7 @@ export default function UsersPage() {
                     </select>
                 </div>
                 <button className="btn btn-primary" onClick={openCreate}>
-                    <Plus size={16} /> Add User
+                    <Plus size={18} weight="bold" /> Add User
                 </button>
             </div>
 
@@ -191,7 +191,7 @@ export default function UsersPage() {
                                                     onClick={() => handleEnrollClick(user)}
                                                     title="Re-enroll face"
                                                 >
-                                                    <Camera size={14} /> Re-enroll
+                                                    <Camera size={14} weight="duotone" /> Re-enroll
                                                 </button>
                                             </div>
                                         ) : (
@@ -201,17 +201,17 @@ export default function UsersPage() {
                                                 onClick={() => handleEnrollClick(user)}
                                                 title="Enroll face"
                                             >
-                                                <Camera size={14} /> Enroll
+                                                <Camera size={14} weight="duotone" /> Enroll
                                             </button>
                                         )}
                                     </td>
                                     <td>
                                         <div className="flex gap-2">
                                             <button className="btn btn-ghost btn-sm" onClick={() => openEdit(user)} title="Edit">
-                                                <Pencil size={14} />
+                                                <PencilSimple size={16} weight="duotone" />
                                             </button>
                                             <button className="btn btn-ghost btn-sm" onClick={() => handleDelete(user.id!)} title="Delete">
-                                                <Trash2 size={14} />
+                                                <Trash size={16} weight="duotone" />
                                             </button>
                                         </div>
                                     </td>
@@ -293,7 +293,7 @@ export default function UsersPage() {
                             <div className="modal-body">
                                 {enrolling ? (
                                     <div style={{ textAlign: 'center', padding: 40 }}>
-                                        <Loader2 size={32} className="spin" style={{ color: 'var(--color-primary)', marginBottom: 12 }} />
+                                        <CircleNotch size={32} className="spin" style={{ color: 'var(--color-primary)', marginBottom: 12 }} />
                                         <div style={{ color: 'var(--text-secondary)' }}>Enrolling face...</div>
                                     </div>
                                 ) : (

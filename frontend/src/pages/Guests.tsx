@@ -1,7 +1,7 @@
 /* Guests.tsx — Temporary Guest Access Management */
 
 import { useState, useEffect } from 'react';
-import { UserPlus, X, Clock, Ban, Camera, Loader2 } from 'lucide-react';
+import { UserPlus, X, Clock, Prohibit, Camera, CircleNotch } from '@phosphor-icons/react';
 import FaceCapture from '../components/FaceCapture';
 import { guestsApi, usersApi } from '../api/client';
 import { confirmDialog } from '../components/ui/ConfirmDialog';
@@ -49,18 +49,19 @@ export default function GuestsPage() {
         }
     };
 
-    const formatDateTime = (ts?: string) => ts ? new Date(ts).toLocaleString() : '—';
-
-    const isExpired = (g: Guest) => {
-        if (g.revoked) return true;
-        if (!g.valid_until) return false;
-        return new Date(g.valid_until) < new Date();
+    const isExpired = (guest: Guest) => {
+        if (!guest.valid_until) return false;
+        return new Date(guest.valid_until) < new Date();
     };
 
-    // Default to 2h from now for new guests
+    const formatDateTime = (dt?: string) => {
+        if (!dt) return '—';
+        return new Date(dt).toLocaleString();
+    };
+
     const setDefaultTimes = () => {
         const now = new Date();
-        const later = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+        const later = new Date(now.getTime() + 4 * 3600 * 1000); // +4 hours default
         setForm({
             ...form,
             valid_from: now.toISOString().slice(0, 16),
@@ -81,7 +82,7 @@ export default function GuestsPage() {
                     </span>
                 </div>
                 <button className="btn btn-primary" onClick={() => { setShowModal(true); setDefaultTimes(); }}>
-                    <UserPlus size={16} /> Register Guest
+                    <UserPlus size={18} weight="duotone" /> Register Guest
                 </button>
             </div>
 
@@ -90,7 +91,7 @@ export default function GuestsPage() {
                     <div key={guest.id} className="card">
                         <div className="card-header">
                             <div className="card-title">
-                                <UserPlus size={16} style={{ flexShrink: 0 }} />
+                                <UserPlus size={18} weight="duotone" style={{ flexShrink: 0 }} />
                                 <span>{guest.name}</span>
                             </div>
                             <span className={`badge ${isExpired(guest) ? 'badge-danger' : 'badge-success'}`}>
@@ -104,7 +105,7 @@ export default function GuestsPage() {
                             </div>
                             <div className="flex items-center gap-3" style={{ fontSize: 12 }}>
                                 <div className="flex items-center gap-2">
-                                    <Clock size={14} style={{ color: 'var(--text-accent)' }} />
+                                    <Clock size={16} weight="duotone" style={{ color: 'var(--text-accent)' }} />
                                     <div>
                                         <div style={{ color: 'var(--text-tertiary)' }}>From: {formatDateTime(guest.valid_from)}</div>
                                         <div style={{ color: 'var(--text-tertiary)' }}>Until: {formatDateTime(guest.valid_until)}</div>
@@ -119,14 +120,14 @@ export default function GuestsPage() {
                                         <span className="badge badge-warning">No face data</span>
                                         {!isExpired(guest) && (
                                             <button className="btn btn-primary btn-sm" onClick={() => setEnrollGuestId(guest.id!)}>
-                                                <Camera size={12} /> Enroll Face
+                                                <Camera size={14} weight="duotone" /> Enroll Face
                                             </button>
                                         )}
                                     </>
                                 )}
                                 {!isExpired(guest) && (
                                     <button className="btn btn-danger btn-sm" onClick={() => handleRevoke(guest.id!)}>
-                                        <Ban size={12} /> Revoke
+                                        <Prohibit size={14} weight="duotone" /> Revoke
                                     </button>
                                 )}
                             </div>
@@ -136,7 +137,7 @@ export default function GuestsPage() {
                 {guests.length === 0 && (
                     <div className="card" style={{ gridColumn: '1 / -1' }}>
                         <div className="card-body text-center" style={{ padding: 60, color: 'var(--text-tertiary)' }}>
-                            <UserPlus size={40} style={{ opacity: 0.3, marginBottom: 12 }} />
+                            <UserPlus size={44} weight="duotone" style={{ opacity: 0.3, marginBottom: 12 }} />
                             <div>No guests registered</div>
                         </div>
                     </div>

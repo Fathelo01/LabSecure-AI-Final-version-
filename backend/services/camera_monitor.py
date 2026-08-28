@@ -25,17 +25,9 @@ class CameraMonitor:
         net_config = get_config("network")
         cam_config = get_config("cameras")
 
-        self.switch_ip = net_config.get("switch_ip", "192.168.1.1")
+        self.switch_ip = net_config.get("switch_ip", "")
         self.ping_interval = net_config.get("ping_interval_seconds", 30)
         self.ping_timeout = net_config.get("ping_timeout_seconds", 2)
-
-        # Build IP target list
-        self._targets: dict[str, str] = {}  # id -> IP
-        for cam in cam_config:
-            if cam.get("type") == "ip" and cam.get("static_ip"):
-                self._targets[cam["id"]] = cam["static_ip"]
-
-        self._targets["switch"] = self.switch_ip
 
         # Health state
         self._health: dict[str, dict] = {}
@@ -56,7 +48,7 @@ class CameraMonitor:
         """Stop the monitoring thread."""
         self._running = False
         if self._thread:
-            self._thread.join(timeout=10)
+            self._thread.join(timeout=3)
         logger.info("Camera health monitor stopped")
 
     def get_health(self) -> dict[str, dict]:
@@ -64,10 +56,41 @@ class CameraMonitor:
         with self._lock:
             return dict(self._health)
 
+    def _get_current_targets(self) -> dict[str, str]:
+        """Dynamically assemble all active IP targets from config and database."""
+        targets: dict[str, str] = {}
+        # From config
+        for cam in get_config("cameras"):
+            if cam.get("type") == "ip" and cam.get("static_ip"):
+                targets[cam["id"]] = cam["static_ip"]
+
+        # From database
+        try:
+            from backend.db.repositories import CameraRepository
+            db_cameras = CameraRepository.get_all()
+            for cam in db_cameras:
+                if cam.type == "ip" and cam.ip:
+                    # Extract IP if full RTSP URL was stored
+                    clean_ip = cam.ip
+                    if "://" in clean_ip:
+                        try:
+                            clean_ip = clean_ip.split("://")[-1].split("@")[-1].split("/")[0].split(":")[0]
+                        except Exception:
+                            pass
+                    targets[cam.id or cam.name] = clean_ip
+        except Exception:
+            pass
+
+        if self.switch_ip:
+            targets["switch"] = self.switch_ip
+
+        return targets
+
     def _monitor_loop(self):
         """Background monitoring loop."""
         while self._running:
-            for target_id, ip in self._targets.items():
+            targets = self._get_current_targets()
+            for target_id, ip in targets.items():
                 result = self._ping(ip)
                 with self._lock:
                     self._health[target_id] = {

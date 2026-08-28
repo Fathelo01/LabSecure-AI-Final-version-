@@ -1,7 +1,7 @@
 /* Permissions.tsx — Door unlock and access permissions */
 
 import { useState, useEffect } from 'react';
-import { Plus, Trash2, X, Shield, Key, Clock, ChevronDown, ChevronUp } from 'lucide-react';
+import { Plus, Trash, X, ShieldCheck, Key, Clock, CaretDown, CaretUp } from '@phosphor-icons/react';
 import { permissionsApi, usersApi, schedulesApi } from '../api/client';
 import { confirmDialog } from '../components/ui/ConfirmDialog';
 import { toast } from '../components/ui/Toast';
@@ -97,13 +97,13 @@ export default function PermissionsPage() {
         <div>
             <div className="page-toolbar">
                 <div className="flex items-center gap-3">
-                    <Shield size={20} style={{ color: 'var(--text-accent)' }} />
+                    <ShieldCheck size={22} weight="duotone" style={{ color: 'var(--text-accent)' }} />
                     <span style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
                         {permissions.length} permission rule{permissions.length !== 1 ? 's' : ''}
                     </span>
                 </div>
                 <button className="btn btn-primary" onClick={() => setShowModal(true)}>
-                    <Plus size={16} /> Add Permission
+                    <Plus size={18} weight="bold" /> Add Permission
                 </button>
             </div>
 
@@ -113,11 +113,11 @@ export default function PermissionsPage() {
                 color: 'var(--text-tertiary)', flexWrap: 'wrap',
             }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <Key size={13} style={{ color: '#22c55e' }} />
+                    <Key size={14} weight="duotone" style={{ color: '#22c55e' }} />
                     Can Unlock — allowed to turn the knob and open the door
                 </span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <Clock size={13} style={{ color: '#f59e0b' }} />
+                    <Clock size={14} weight="duotone" style={{ color: '#f59e0b' }} />
                     Outside Schedule — can enter when no active schedule is running
                 </span>
             </div>
@@ -171,7 +171,7 @@ export default function PermissionsPage() {
                                                                     display: 'flex', alignItems: 'center', gap: 2,
                                                                 }}
                                                             >
-                                                                +{scheduleNames.length - 2} more <ChevronDown size={11} />
+                                                                +{scheduleNames.length - 2} more <CaretDown size={12} weight="bold" />
                                                             </button>
                                                         )}
                                                         {isExpanded && (
@@ -183,7 +183,7 @@ export default function PermissionsPage() {
                                                                     display: 'flex', alignItems: 'center', gap: 2,
                                                                 }}
                                                             >
-                                                                <ChevronUp size={11} /> less
+                                                                <CaretUp size={12} weight="bold" /> less
                                                             </button>
                                                         )}
                                                     </div>
@@ -207,7 +207,7 @@ export default function PermissionsPage() {
                                         <td style={{ color: 'var(--text-tertiary)', fontSize: 12, whiteSpace: 'nowrap' }}>{perm.granted_by}</td>
                                         <td>
                                             <button className="btn btn-ghost btn-sm" onClick={() => handleDelete(perm.id!)}>
-                                                <Trash2 size={14} />
+                                                <Trash size={16} weight="duotone" />
                                             </button>
                                         </td>
                                     </tr>

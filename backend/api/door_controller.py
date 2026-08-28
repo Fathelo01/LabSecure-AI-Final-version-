@@ -22,8 +22,11 @@ from datetime import datetime
 from typing import Optional
 
 import cv2
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request, Header, Depends
 from pydantic import BaseModel
+
+from backend.db.schemas import AdminModel
+from backend.api.auth import get_current_admin
 
 from backend.utils.sim_clock import sim_clock
 from backend.utils.schedule_utils import (
@@ -472,8 +475,8 @@ def stop_autolock():
 # ── API Endpoints ─────────────────────────────────────
 
 @router.get("/")
-def list_doors():
-    """Get status of all doors (creates states for all rooms on first call)."""
+def list_doors(current_admin: AdminModel = Depends(get_current_admin)):
+    """Get status of all doors (requires admin authentication)."""
     rooms = RoomRepository.get_all()
     for room in rooms:
         _get_or_create_door(room.id)
@@ -482,11 +485,19 @@ def list_doors():
 
 
 @router.get("/hardware/state")
-def hardware_lock_state():
+def hardware_lock_state(request: Request, x_pico_key: Optional[str] = Header(None, alias="X-Pico-Key")):
     """
     Lightweight lock state for Pico / servo hardware.
     Returns a single JSON payload so the Pico only needs one HTTP call.
+    Optionally protected via PICO_API_KEY environment variable.
     """
+    import os
+    expected_key = os.environ.get("PICO_API_KEY")
+    if expected_key:
+        api_key = x_pico_key or request.query_params.get("api_key")
+        if api_key != expected_key:
+            raise HTTPException(status_code=401, detail="Invalid or missing X-Pico-Key")
+
     emergency_lock = False
     try:
         from backend.db.repositories import SystemStateRepository
@@ -509,8 +520,8 @@ def hardware_lock_state():
 
 
 @router.get("/{room_id}/status")
-def get_door_status(room_id: str):
-    """Get full status of a specific door, including all entry lists."""
+def get_door_status(room_id: str, current_admin: AdminModel = Depends(get_current_admin)):
+    """Get full status of a specific door, including all entry lists (requires admin authentication)."""
     door = _get_or_create_door(room_id)
     return door.to_dict()
 
@@ -524,7 +535,7 @@ class KnockResponse(BaseModel):
 
 
 @router.post("/{room_id}/knock")
-def knock_door(room_id: str):
+def knock_door(room_id: str, current_admin: AdminModel = Depends(get_current_admin)):
     door = _get_or_create_door(room_id)
 
     if not door.locked:
@@ -557,8 +568,8 @@ def knock_door(room_id: str):
                 }
             ))
             flush_events()
-        except:
-            pass
+        except Exception as log_err:
+            logger.warning(f"Failed to log knock event: {log_err}")
 
     schedule = get_active_schedule(room_id)
     grace_schedule = get_schedule_in_grace_period(room_id) if not schedule else None
@@ -631,7 +642,7 @@ def knock_door(room_id: str):
         )
 
 @router.post("/{room_id}/scan")
-def manual_scan(room_id: str):
+def manual_scan(room_id: str, current_admin: AdminModel = Depends(get_current_admin)):
     """
     Trigger an immediate manual scan of all faces at the door.
     Only available while the door is unlocked (auto-scan also runs in the background).
@@ -699,8 +710,8 @@ def manual_scan(room_id: str):
 
 
 @router.put("/{room_id}/lock")
-def lock_door(room_id: str):
-    """Manually lock a door."""
+def lock_door(room_id: str, current_admin: AdminModel = Depends(get_current_admin)):
+    """Manually lock a door (requires admin authentication)."""
     door = _get_or_create_door(room_id)
     with _doors_lock:
         door.lock()
@@ -709,7 +720,7 @@ def lock_door(room_id: str):
         from backend.db.schemas import EventCreate, EventType, EventSeverity
         EventRepository.create(EventCreate(
             type=EventType.DOOR_LOCKED,
-            details={"room_id": room_id, "room_name": door.room_name, "reason": "manual_lock"},
+            details={"room_id": room_id, "room_name": door.room_name, "reason": "manual_lock", "locked_by": current_admin.username},
             severity=EventSeverity.INFO,
         ))
         flush_events()
@@ -719,7 +730,7 @@ def lock_door(room_id: str):
 
 
 @router.put("/{room_id}/unlock")
-def unlock_door_manually(room_id: str):
+def unlock_door_manually(room_id: str, current_admin: AdminModel = Depends(get_current_admin)):
     """Manually unlock a door (admin override — bypasses face check)."""
     door = _get_or_create_door(room_id)
     schedule = get_active_schedule(room_id) or get_schedule_in_grace_period(room_id)
@@ -738,6 +749,7 @@ def unlock_door_manually(room_id: str):
                 "reason": "manual_override",
                 "schedule_id": schedule.id,
                 "schedule_name": schedule.name,
+                "unlocked_by": current_admin.username,
             },
             severity=EventSeverity.WARNING,
         ))
@@ -748,8 +760,8 @@ def unlock_door_manually(room_id: str):
 
 
 @router.put("/{room_id}/debug_unlock")
-def debug_unlock_door(room_id: str, locked: bool):
-    """Debug unlock a door bypassing all schedules."""
+def debug_unlock_door(room_id: str, locked: bool, current_admin: AdminModel = Depends(get_current_admin)):
+    """Debug unlock a door bypassing all schedules (requires admin authentication)."""
     door = _get_or_create_door(room_id)
     with _doors_lock:
         door.locked = locked
@@ -758,7 +770,7 @@ def debug_unlock_door(room_id: str, locked: bool):
         from backend.db.schemas import EventCreate, EventType, EventSeverity
         EventRepository.create(EventCreate(
             type=EventType.DOOR_LOCKED if locked else EventType.DOOR_UNLOCKED,
-            details={"room_id": room_id, "room_name": door.room_name, "reason": "debug_override"},
+            details={"room_id": room_id, "room_name": door.room_name, "reason": "debug_override", "by": current_admin.username},
             severity=EventSeverity.WARNING,
         ))
         flush_events()

@@ -1,7 +1,7 @@
 /* Rooms.tsx — Room Management */
 
 import { useState, useEffect } from 'react';
-import { Plus, Pencil, Trash2, X, DoorOpen, Camera, Calendar } from 'lucide-react';
+import { Plus, PencilSimple, Trash, X, Door, VideoCamera, CalendarCheck } from '@phosphor-icons/react';
 import { roomsApi, camerasApi, schedulesApi } from '../api/client';
 import { confirmDialog } from '../components/ui/ConfirmDialog';
 import { toast } from '../components/ui/Toast';
@@ -51,13 +51,14 @@ export default function RoomsPage() {
     const handleDelete = async (id: string) => {
         const ok = await confirmDialog({
             title: 'Delete room?',
-            message: 'This room will be removed. Cameras and schedules tied to it will be unassigned.',
+            message: 'All associated schedules and camera bindings will be removed.',
             confirmLabel: 'Delete',
         });
-        if (!ok) return;
-        await roomsApi.delete(id);
-        load();
-        toast.success('Room deleted');
+        if (ok) {
+            await roomsApi.delete(id);
+            load();
+            toast.success('Room deleted');
+        }
     };
 
     const getCamerasForRoom = (roomId?: string) =>
@@ -74,14 +75,14 @@ export default function RoomsPage() {
                     {rooms.length} room{rooms.length !== 1 ? 's' : ''} configured
                 </div>
                 <button className="btn btn-primary" onClick={openCreate}>
-                    <Plus size={16} /> Add Room
+                    <Plus size={18} weight="bold" /> Add Room
                 </button>
             </div>
 
             {/* Room Grid */}
             {rooms.length === 0 ? (
                 <div className="card" style={{ textAlign: 'center', padding: '80px 20px' }}>
-                    <DoorOpen size={56} style={{ color: 'var(--text-tertiary)', margin: '0 auto 16px' }} />
+                    <Door size={56} weight="duotone" style={{ color: 'var(--text-tertiary)', margin: '0 auto 16px' }} />
                     <div style={{ color: 'var(--text-secondary)', fontWeight: 600, fontSize: 18, marginBottom: 8 }}>
                         No rooms configured yet
                     </div>
@@ -106,7 +107,7 @@ export default function RoomsPage() {
                                                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                                                 flexShrink: 0,
                                             }}>
-                                                <DoorOpen size={20} style={{ color: 'var(--color-primary)' }} />
+                                                <Door size={22} weight="duotone" style={{ color: 'var(--color-primary)' }} />
                                             </div>
                                             <div style={{ minWidth: 0 }}>
                                                 <div style={{ fontWeight: 700, fontSize: 16, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{room.name}</div>
@@ -120,11 +121,11 @@ export default function RoomsPage() {
                                         <div className="flex gap-2">
                                             <button className="btn btn-secondary btn-sm" onClick={() => openEdit(room)}
                                                 style={{ padding: '4px 8px' }}>
-                                                <Pencil size={14} />
+                                                <PencilSimple size={16} weight="duotone" />
                                             </button>
                                             <button className="btn btn-danger btn-sm" onClick={() => room.id && handleDelete(room.id)}
                                                 style={{ padding: '4px 8px' }}>
-                                                <Trash2 size={14} />
+                                                <Trash size={16} weight="duotone" />
                                             </button>
                                         </div>
                                     </div>
@@ -139,11 +140,11 @@ export default function RoomsPage() {
                                     {/* Stats */}
                                     <div style={{ display: 'flex', gap: 16, padding: '12px 0', borderTop: '1px solid var(--border-color)' }}>
                                         <div className="flex items-center gap-2" style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-                                            <Camera size={14} style={{ color: 'var(--color-primary)' }} />
+                                            <VideoCamera size={16} weight="duotone" style={{ color: 'var(--color-primary)' }} />
                                             <span><strong>{roomCameras.length}</strong> camera{roomCameras.length !== 1 ? 's' : ''}</span>
                                         </div>
                                         <div className="flex items-center gap-2" style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-                                            <Calendar size={14} style={{ color: 'var(--color-primary)' }} />
+                                            <CalendarCheck size={16} weight="duotone" style={{ color: 'var(--color-primary)' }} />
                                             <span><strong>{roomSchedules.length}</strong> schedule{roomSchedules.length !== 1 ? 's' : ''}</span>
                                         </div>
                                     </div>
@@ -174,7 +175,7 @@ export default function RoomsPage() {
                                             {roomSchedules.map(sched => (
                                                 <div key={sched.id} className="flex items-center gap-2"
                                                     style={{ fontSize: 13, padding: '4px 0', color: 'var(--text-secondary)' }}>
-                                                    <Calendar size={12} style={{ flexShrink: 0 }} />
+                                                    <CalendarCheck size={14} weight="duotone" style={{ flexShrink: 0 }} />
                                                     <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sched.name}</span>
                                                     <span style={{ fontSize: 11, color: 'var(--text-tertiary)', flexShrink: 0 }}>
                                                         {sched.start_time}–{sched.end_time}

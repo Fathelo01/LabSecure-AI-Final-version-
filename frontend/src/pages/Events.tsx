@@ -2,28 +2,28 @@
 
 import { useState, useEffect, useRef } from 'react';
 import {
-    ScrollText, Filter, Download, RefreshCw,
-    ShieldCheck, ShieldX, UserX, AlertTriangle, Radio, Lock,
-    UserPlus, Clock, Camera, Shield, Calendar, Pencil, Trash2, User, DoorOpen
-} from 'lucide-react';
+    Scroll, Funnel, DownloadSimple, ArrowsClockwise,
+    ShieldCheck, ShieldSlash, UserMinus, WarningOctagon, Broadcast, LockKey,
+    UserPlus, Clock, VideoCamera, CalendarCheck, PencilSimple, Trash, User, Door
+} from '@phosphor-icons/react';
 import { eventsApi } from '../api/client';
 import type { SystemEvent, EventStats } from '../api/types';
 
-const eventIcons: Record<string, typeof ShieldCheck> = {
-    access_granted: ShieldCheck, access_denied: ShieldX, unknown_face: UserX,
-    anomaly_alert: AlertTriangle, camera_heartbeat: Radio,
-    emergency_lock: Lock, emergency_unlock: Lock,
-    guest_registered: UserPlus, guest_expired: Clock, guest_revoked: Trash2,
-    role_change: Shield,
-    user_created: UserPlus, user_updated: Pencil, user_deleted: UserX,
-    camera_added: Camera, camera_updated: Pencil, camera_deleted: Trash2,
-    permission_granted: ShieldCheck, permission_updated: Pencil, permission_revoked: ShieldX,
-    schedule_created: Calendar, schedule_updated: Pencil, schedule_deleted: Trash2,
-    room_created: DoorOpen, room_updated: Pencil, room_deleted: Trash2,
-    admin_created: UserPlus, admin_deleted: UserX,
-    admin_login: User, admin_login_failed: ShieldX,
+const eventIcons: Record<string, any> = {
+    access_granted: ShieldCheck, access_denied: ShieldSlash, unknown_face: UserMinus,
+    anomaly_alert: WarningOctagon, camera_heartbeat: Broadcast,
+    emergency_lock: LockKey, emergency_unlock: LockKey,
+    guest_registered: UserPlus, guest_expired: Clock, guest_revoked: Trash,
+    role_change: ShieldCheck,
+    user_created: UserPlus, user_updated: PencilSimple, user_deleted: UserMinus,
+    camera_added: VideoCamera, camera_updated: PencilSimple, camera_deleted: Trash,
+    permission_granted: ShieldCheck, permission_updated: PencilSimple, permission_revoked: ShieldSlash,
+    schedule_created: CalendarCheck, schedule_updated: PencilSimple, schedule_deleted: Trash,
+    room_created: Door, room_updated: PencilSimple, room_deleted: Trash,
+    admin_created: UserPlus, admin_deleted: UserMinus,
+    admin_login: User, admin_login_failed: ShieldSlash,
     face_enrolled: UserPlus,
-    door_locked: Lock, door_unlocked: DoorOpen,
+    door_locked: LockKey, door_unlocked: Door,
     sim_clock_set: Clock, sim_clock_reset: Clock,
 };
 
@@ -127,6 +127,7 @@ export default function EventsPage() {
     const intervalRef = useRef<ReturnType<typeof setInterval>>();
 
     const load = () => {
+        if (typeof document !== 'undefined' && document.hidden) return;
         const params: Record<string, string | number> = { limit: filters.limit };
         if (filters.type) params.type = filters.type;
         if (filters.severity) params.severity = filters.severity;
@@ -138,7 +139,7 @@ export default function EventsPage() {
 
     useEffect(() => {
         if (autoRefresh) {
-            intervalRef.current = setInterval(load, 2000);
+            intervalRef.current = setInterval(load, 6000);
         }
         return () => clearInterval(intervalRef.current);
     }, [autoRefresh, filters]);
@@ -188,7 +189,7 @@ export default function EventsPage() {
             {/* Filters */}
             <div className="page-toolbar">
                 <div className="page-toolbar-filters">
-                    <Filter size={16} style={{ color: 'var(--text-tertiary)' }} />
+                    <Funnel size={16} weight="duotone" style={{ color: 'var(--text-tertiary)' }} />
                     <select className="form-select" value={filters.type}
                         onChange={e => setFilters({ ...filters, type: e.target.value })}>
                         <option value="">All Types</option>
@@ -254,14 +255,14 @@ export default function EventsPage() {
                 <div className="page-toolbar-actions">
                     <button className={`btn ${autoRefresh ? 'btn-primary' : 'btn-secondary'} btn-sm`}
                         onClick={() => setAutoRefresh(!autoRefresh)}>
-                        <RefreshCw size={14} className={autoRefresh ? 'spin' : ''} />
+                        <ArrowsClockwise size={16} weight="bold" className={autoRefresh ? 'spin' : ''} />
                         {autoRefresh ? 'Live' : 'Paused'}
                     </button>
                     <button className="btn btn-secondary btn-sm" onClick={() => exportData('csv')}>
-                        <Download size={14} /> Export CSV
+                        <DownloadSimple size={16} weight="duotone" /> Export CSV
                     </button>
                     <button className="btn btn-secondary btn-sm" onClick={() => exportData('json')}>
-                        <Download size={14} /> JSON
+                        <DownloadSimple size={16} weight="duotone" /> JSON
                     </button>
                 </div>
             </div>
@@ -270,11 +271,11 @@ export default function EventsPage() {
             <div className="card">
                 <div className="card-body" style={{ padding: '8px 20px' }}>
                     {events.map(event => {
-                        const Icon = eventIcons[event.type] || ScrollText;
+                        const Icon = eventIcons[event.type] || Scroll;
                         return (
                             <div key={event.id} className="event-row">
                                 <div className={`event-icon ${severityClass[event.severity]}`}>
-                                    <Icon size={16} />
+                                    <Icon size={18} weight="duotone" />
                                 </div>
                                 <div className="event-content">
                                     <div className="event-type">
@@ -295,7 +296,7 @@ export default function EventsPage() {
                     })}
                     {events.length === 0 && (
                         <div className="text-center" style={{ padding: 60, color: 'var(--text-tertiary)' }}>
-                            <ScrollText size={40} style={{ opacity: 0.3, marginBottom: 12 }} />
+                            <Scroll size={44} weight="duotone" style={{ opacity: 0.3, marginBottom: 12 }} />
                             <div>No events recorded yet</div>
                         </div>
                     )}

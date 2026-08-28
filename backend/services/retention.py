@@ -26,13 +26,17 @@ def purge_expired_guest_biometrics():
         if not valid_until:
             continue
             
+        now_utc = now.astimezone(timezone.utc) if getattr(now, "tzinfo", None) is not None else now.replace(tzinfo=timezone.utc)
         # Parse firestore datetime vs native datetime
         if isinstance(valid_until, datetime):
-            expired = valid_until < now
+            vu_utc = valid_until.astimezone(timezone.utc) if valid_until.tzinfo is not None else valid_until.replace(tzinfo=timezone.utc)
+            expired = vu_utc < now_utc
         else:
             try:
                 # Handle string format if stored as ISO string
-                expired = datetime.fromisoformat(str(valid_until).replace("Z", "+00:00")) < now
+                vu_dt = datetime.fromisoformat(str(valid_until).replace("Z", "+00:00"))
+                vu_utc = vu_dt.astimezone(timezone.utc) if vu_dt.tzinfo is not None else vu_dt.replace(tzinfo=timezone.utc)
+                expired = vu_utc < now_utc
             except Exception:
                 expired = False
                 

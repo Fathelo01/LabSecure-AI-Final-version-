@@ -13,14 +13,14 @@ router = APIRouter(prefix="/api/permissions", tags=["Permissions"])
 
 
 @router.get("/", response_model=list[PermissionModel])
-def list_permissions():
-    """List all permission entries."""
+def list_permissions(current_admin: AdminModel = Depends(get_current_admin)):
+    """List all permission entries (requires admin authentication)."""
     return PermissionRepository.get_all()
 
 
 @router.get("/{perm_id}", response_model=PermissionModel)
-def get_permission(perm_id: str):
-    """Get a single permission by ID."""
+def get_permission(perm_id: str, current_admin: AdminModel = Depends(get_current_admin)):
+    """Get a single permission by ID (requires admin authentication)."""
     perm = PermissionRepository.get_by_id(perm_id)
     if not perm:
         raise HTTPException(status_code=404, detail="Permission not found")
@@ -28,14 +28,14 @@ def get_permission(perm_id: str):
 
 
 @router.get("/user/{user_id}", response_model=list[PermissionModel])
-def get_user_permissions(user_id: str):
-    """Get all permissions for a specific user."""
+def get_user_permissions(user_id: str, current_admin: AdminModel = Depends(get_current_admin)):
+    """Get all permissions for a specific user (requires admin authentication)."""
     return PermissionRepository.get_for_user(user_id)
 
 
 @router.get("/role/{role}", response_model=list[PermissionModel])
-def get_role_permissions(role: str):
-    """Get all permissions for a specific role."""
+def get_role_permissions(role: str, current_admin: AdminModel = Depends(get_current_admin)):
+    """Get all permissions for a specific role (requires admin authentication)."""
     return PermissionRepository.get_for_role(role)
 
 

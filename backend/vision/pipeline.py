@@ -268,12 +268,12 @@ class VisionPipeline:
 
     def update_database(self, face_database: dict[str, np.ndarray], user_info: dict[str, dict]):
         """Update the face database and user info (thread-safe via dict replacement).
-        Only accepts 512-dim embeddings compatible with InsightFace."""
-        EXPECTED_DIM = 512
-        filtered = {uid: emb for uid, emb in face_database.items() if emb.shape[0] == EXPECTED_DIM}
+        Dynamically accepts embeddings matching the active engine dimension (128-d for SFace, 512-d for InsightFace)."""
+        expected_dim = self.face_engine.embedding_dimension
+        filtered = {uid: emb for uid, emb in face_database.items() if emb.shape[0] == expected_dim}
         skipped = len(face_database) - len(filtered)
         if skipped:
-            logger.warning(f"update_database: skipped {skipped} descriptor(s) with wrong dimensions (expected {EXPECTED_DIM}-dim).")
+            logger.warning(f"update_database: skipped {skipped} descriptor(s) with mismatched dimensions (expected {expected_dim}-dim for {self.face_engine.engine_type}).")
         self.face_database = filtered
         self.user_info = user_info
 
@@ -442,9 +442,10 @@ class VisionPipeline:
                             # Rate-limit: this fires on every recognition attempt, so
                             # without throttling it floods the log several times per second.
                             if now - last_empty_db_warning >= 30.0:
+                                expected_dim = self.face_engine.embedding_dimension
                                 logger.warning(
                                     f"[{cam_id}] Face database is empty — no users enrolled with "
-                                    f"512-dim descriptors. Enroll faces via the Users page. "
+                                    f"{expected_dim}-dim descriptors. Enroll faces via the Users page. "
                                     f"(This warning is shown at most once every 30s.)"
                                 )
                                 last_empty_db_warning = now

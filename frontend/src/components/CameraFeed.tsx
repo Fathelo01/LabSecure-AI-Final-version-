@@ -1,7 +1,7 @@
 /* CameraFeed.tsx — Live JPEG stream from backend pipeline */
 
 import { useState, useEffect, useRef } from 'react';
-import { VideoOff, Activity } from 'lucide-react';
+import { VideoCameraSlash, Pulse } from '@phosphor-icons/react';
 import { createFeedSocket } from '../api/client';
 import type { CameraConfig } from '../api/types';
 
@@ -118,7 +118,7 @@ export default function CameraFeed({ camera, compact = false }: CameraFeedProps)
                     {camera.name}
                 </div>
                 <div className="feed-stats">
-                    <span><Activity size={12} /> {state.fps} FPS</span>
+                    <span><Pulse size={14} weight="bold" /> {state.fps} FPS</span>
                     <span className={`badge ${state.connected ? 'badge-success' : 'badge-danger'}`}>
                         {state.connected ? 'LIVE' : 'OFFLINE'}
                     </span>
@@ -132,7 +132,7 @@ export default function CameraFeed({ camera, compact = false }: CameraFeedProps)
                 />
                 {!state.hasFrame && (
                     <div className="feed-offline">
-                        <VideoOff size={40} />
+                        <VideoCameraSlash size={40} weight="duotone" />
                         <span>{state.connected ? 'Waiting for frames...' : 'Camera offline'}</span>
                     </div>
                 )}

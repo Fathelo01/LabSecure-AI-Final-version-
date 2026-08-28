@@ -1,7 +1,7 @@
 /* Emergency.tsx — Kill Switch Control Panel */
 
 import { useState, useEffect } from 'react';
-import { ShieldAlert, ShieldOff, AlertTriangle, Clock, User } from 'lucide-react';
+import { ShieldWarning, ShieldCheck, WarningOctagon, Clock, User } from '@phosphor-icons/react';
 import { emergencyApi } from '../api/client';
 import { toast } from '../components/ui/Toast';
 import type { SystemState } from '../api/types';
@@ -55,9 +55,9 @@ export default function EmergencyPage() {
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                     }}>
                         {isLocked ? (
-                            <ShieldAlert size={40} style={{ color: 'var(--color-danger)' }} />
+                            <ShieldWarning size={44} weight="duotone" style={{ color: 'var(--color-danger)' }} />
                         ) : (
-                            <ShieldOff size={40} style={{ color: 'var(--color-success)' }} />
+                            <ShieldCheck size={44} weight="duotone" style={{ color: 'var(--color-success)' }} />
                         )}
                     </div>
 
@@ -73,10 +73,10 @@ export default function EmergencyPage() {
                     {isLocked && state?.emergency_activated_at && (
                         <div className="flex items-center justify-center gap-4" style={{ fontSize: 13, color: 'var(--text-tertiary)' }}>
                             <span className="flex items-center gap-2">
-                                <User size={14} /> Activated by: {state.emergency_activated_by || 'Unknown'}
+                                <User size={16} weight="duotone" /> Activated by: {state.emergency_activated_by || 'Unknown'}
                             </span>
                             <span className="flex items-center gap-2">
-                                <Clock size={14} /> {new Date(state.emergency_activated_at).toLocaleString()}
+                                <Clock size={16} weight="duotone" /> {new Date(state.emergency_activated_at).toLocaleString()}
                             </span>
                         </div>
                     )}
@@ -88,13 +88,13 @@ export default function EmergencyPage() {
                 {isLocked ? (
                     <button className="emergency-btn deactivate" disabled={loading}
                         onClick={() => setConfirmAction('deactivate')}>
-                        <ShieldOff size={20} style={{ marginRight: 8 }} />
+                        <ShieldCheck size={22} weight="duotone" style={{ marginRight: 8 }} />
                         {loading ? 'Restoring...' : 'Deactivate Lockdown'}
                     </button>
                 ) : (
                     <button className="emergency-btn activate" disabled={loading}
                         onClick={() => setConfirmAction('activate')}>
-                        <ShieldAlert size={20} style={{ marginRight: 8 }} />
+                        <ShieldWarning size={22} weight="duotone" style={{ marginRight: 8 }} />
                         {loading ? 'Activating...' : 'Activate Emergency Lockdown'}
                     </button>
                 )}
@@ -104,7 +104,7 @@ export default function EmergencyPage() {
             <div className="card" style={{ borderColor: 'rgba(245, 158, 11, 0.3)' }}>
                 <div className="card-body">
                     <div className="flex items-center gap-3" style={{ marginBottom: 12 }}>
-                        <AlertTriangle size={18} style={{ color: 'var(--color-warning)' }} />
+                        <WarningOctagon size={20} weight="duotone" style={{ color: 'var(--color-warning)' }} />
                         <strong style={{ color: 'var(--color-warning)' }}>Important</strong>
                     </div>
                     <ul style={{ color: 'var(--text-secondary)', fontSize: 13, lineHeight: 2, paddingLeft: 18 }}>

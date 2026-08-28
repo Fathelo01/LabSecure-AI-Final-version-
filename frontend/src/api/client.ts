@@ -28,6 +28,8 @@ if (MOCK_ENABLED) {
     installMock(api);
 }
 
+import { clearSession } from './authSession';
+
 // Interceptor to attach the auth token to all requests
 api.interceptors.request.use((config) => {
     const token = localStorage.getItem('admin_token');
@@ -36,6 +38,20 @@ api.interceptors.request.use((config) => {
     }
     return config;
 });
+
+// Interceptor to clear session and redirect to login on 401 Unauthorized
+api.interceptors.response.use(
+    (response) => response,
+    (error) => {
+        if (error.response && error.response.status === 401) {
+            clearSession();
+            if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+                window.location.href = '/login';
+            }
+        }
+        return Promise.reject(error);
+    }
+);
 
 // ── Users ───────────────────────────────────────────────
 export const usersApi = {
@@ -175,7 +191,9 @@ export function createFeedSocket(cameraId: string): WebSocket {
     const wsBase = API_BASE
         ? API_BASE.replace(/^http/, 'ws')
         : `${proto}://${window.location.host}`;
-    return new WebSocket(`${wsBase}/ws/feed/${cameraId}`);
+    const token = localStorage.getItem('admin_token');
+    const tokenParam = token ? `?token=${encodeURIComponent(token)}` : '';
+    return new WebSocket(`${wsBase}/ws/feed/${cameraId}${tokenParam}`);
 }
 
 // ── Auth ────────────────────────────────────────────────

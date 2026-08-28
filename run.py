@@ -27,15 +27,19 @@ if sys.platform == "win32":
     except Exception:
         pass
 
-    # --- Re-invoke via project venv on Windows if not already using it ---
-    _project_root = os.path.dirname(os.path.abspath(__file__))
-    _venv_python = os.path.join(_project_root, ".venv", "Scripts", "python.exe")
-    if ".venv" not in sys.executable and os.path.exists(_venv_python):
-        if "FORCE_VENV_RESTART" not in os.environ:
-            print("[INFO] Re-invoking using project virtual environment...")
-            os.environ["FORCE_VENV_RESTART"] = "1"
-            os.execv(_venv_python, [_venv_python, __file__] + sys.argv[1:])
-            sys.exit(0)
+# --- Re-invoke via project venv if not already using it ---
+_project_root = os.path.dirname(os.path.abspath(__file__))
+_venv_python = (
+    os.path.join(_project_root, ".venv", "Scripts", "python.exe")
+    if sys.platform == "win32"
+    else os.path.join(_project_root, ".venv", "bin", "python")
+)
+if ".venv" not in sys.executable and os.path.exists(_venv_python):
+    if "FORCE_VENV_RESTART" not in os.environ:
+        print("[INFO] Re-invoking using project virtual environment...")
+        os.environ["FORCE_VENV_RESTART"] = "1"
+        os.execv(_venv_python, [_venv_python, __file__] + sys.argv[1:])
+        sys.exit(0)
 
 # ── Configuration ──────────────────────────────────────────
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -375,7 +379,7 @@ if __name__ == "__main__":
         print(f"  Frontend: http://localhost:{FRONTEND_PORT}")
         lan_ip = get_lan_ipv4()
         if lan_ip:
-            print(f"  LAN IP:   {lan_ip}  ← set this in pico_servo_control.py BACKEND_URL")
+            print(f"  LAN IP:   {lan_ip}  ← set this in hardware/pico_servo_control.py BACKEND_URL")
             print(f"  Pico API: http://{lan_ip}:{BACKEND_PORT}/api/doors/hardware/state")
         if _ngrok_proc is not None and _ngrok_proc.poll() is None:
             print("  Ngrok:    Check URL above")
