@@ -30,7 +30,15 @@ def _interpolate_env(value: Any) -> Any:
             if default_val is not None:
                 return default_val
             return match.group(0)
-        return pattern.sub(replacer, value)
+
+        result = pattern.sub(replacer, value)
+
+        # An interpolated value arrives as a string, so a YAML boolean written
+        # as "${APP_DEBUG:-false}" would come back as the string "false" —
+        # which is truthy. Coerce the obvious boolean spellings back.
+        if result is not value and result.strip().lower() in ("true", "false"):
+            return result.strip().lower() == "true"
+        return result
     elif isinstance(value, dict):
         return {k: _interpolate_env(v) for k, v in value.items()}
     elif isinstance(value, list):

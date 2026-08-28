@@ -154,7 +154,6 @@ class CameraStream:
     def _capture_loop(self):
         """Main capture loop running in background thread."""
         delay = self.reconnect_delay
-        frame_interval = 1.0 / self.target_fps
         heartbeat_time = time.time()
 
         while self._running:

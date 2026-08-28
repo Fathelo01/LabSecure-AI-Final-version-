@@ -2,7 +2,6 @@
 Unit tests for LabSecure AES-256-GCM Biometric Encryption.
 """
 
-import os
 import pytest
 import numpy as np
 from backend.core.encryption import BiometricEncryptor

@@ -17,6 +17,12 @@ server_debug.log
 *.db
 *.key
 .master.key
+backend/core/keys/
+
+# Backup archives and local datastore — contain biometric data
+*.lsb
+backups/
+backend/db/photos/
 debug_output.txt
 .env
 backend/models/*.onnx
@@ -28,9 +34,10 @@ dist/
 frontend/dist/
 .eslintcache
 
-# Sensitive Firebase credentials
-firebase-service-account.json
-*firebase-adminsdk*.json
+# Stray cloud credentials — this deployment uses no cloud services, but
+# never let one get committed if someone drops one in.
+*service-account*.json
+*-adminsdk-*.json
 
 # IDEs and OS metadata
 .vscode/

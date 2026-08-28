@@ -35,12 +35,20 @@ COPY backend/ ./backend/
 # Copy compiled frontend from Stage 1
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 
+# Run as an unprivileged user. A container that reads camera streams and holds
+# biometric keys should not also have root in its own namespace.
+RUN useradd --system --create-home --uid 10001 labsecure \
+    && mkdir -p /app/backend/core/keys /app/backend/models \
+    && chown -R labsecure:labsecure /app
+USER labsecure
+
 # Expose HTTP / WebSocket port
 EXPOSE 8000
 
 # Environment defaults
 ENV PYTHONUNBUFFERED=1
 ENV PORT=8000
+ENV LABSECURE_KEY_DIR=/app/backend/core/keys
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

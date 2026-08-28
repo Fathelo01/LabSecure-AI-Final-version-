@@ -1,0 +1,27 @@
+# Normalise line endings so the repo is identical on Windows and POSIX.
+# Without this, Windows checkouts get CRLF, and a CRLF shebang or shell script
+# fails with a confusing "bad interpreter" error.
+* text=auto eol=lf
+
+# Scripts that must keep LF even on Windows checkouts.
+*.sh          text eol=lf
+*.py          text eol=lf
+Dockerfile    text eol=lf
+*.yml         text eol=lf
+*.yaml        text eol=lf
+
+# Windows-only helpers keep CRLF.
+*.bat         text eol=crlf
+*.cmd         text eol=crlf
+
+# Never touch binaries.
+*.png         binary
+*.jpg         binary
+*.jpeg        binary
+*.ico         binary
+*.onnx        binary
+*.db          binary
+*.lsb         binary
+*.woff        binary
+*.woff2       binary
+*.ttf         binary

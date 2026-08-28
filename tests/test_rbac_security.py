@@ -3,12 +3,11 @@ Unit tests for RBAC privilege escalation prevention and IoT hardware security.
 """
 
 import pytest
-from unittest.mock import patch, MagicMock
-from fastapi import HTTPException
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from backend.main import app
-from backend.db.schemas import AdminModel, AdminCreate
+from backend.db.schemas import AdminModel
 from backend.api.auth import get_current_admin
 
 

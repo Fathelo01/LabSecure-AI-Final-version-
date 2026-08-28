@@ -4,7 +4,7 @@ Unit tests for Guest Biometrics integration with the Vision Pipeline & Repositor
 
 import pytest
 import numpy as np
-from datetime import datetime, timezone, timedelta
+from datetime import timezone, timedelta
 from unittest.mock import patch, MagicMock
 
 from backend.db.repositories import GuestRepository
@@ -52,7 +52,7 @@ def test_guest_repository_get_all_descriptors(encryptor, monkeypatch):
         "face_descriptor_encrypted": encrypted_payload,
     }
 
-    with patch("backend.db.repositories.get_firestore") as mock_fs:
+    with patch("backend.db.repositories.get_datastore") as mock_fs:
         mock_col = MagicMock()
         mock_fs.return_value.collection.return_value = mock_col
         mock_col.where.return_value.stream.return_value = [doc_active, doc_expired]

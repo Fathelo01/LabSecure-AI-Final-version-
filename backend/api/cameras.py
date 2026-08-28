@@ -27,7 +27,7 @@ router = APIRouter(prefix="/api/cameras", tags=["Cameras"])
 _pipeline = None
 _monitor = None
 
-# Cache: Firestore camera ID -> pipeline camera ID (for config.yaml cameras only)
+# Cache: stored camera ID -> pipeline camera ID (for config.yaml cameras only)
 _id_map: dict[str, str] = {}
 
 
@@ -47,11 +47,11 @@ def set_pipeline(pipeline):
     global _pipeline
     _pipeline = pipeline
     _rebuild_id_map()
-    _init_firestore_cameras()
+    _init_stored_cameras()
 
 
-def _init_firestore_cameras():
-    """Load all enabled cameras from Firestore and add them to the running pipeline at startup."""
+def _init_stored_cameras():
+    """Load all enabled cameras from the datastore and add them to the pipeline at startup."""
     if _pipeline is None:
         return
     try:
@@ -59,7 +59,6 @@ def _init_firestore_cameras():
         from backend.db.repositories import CameraRepository
 
         db_cameras = CameraRepository.get_all()
-        config_ids = {c["id"] for c in get_config("cameras")}
         vision_cfg = get_config("vision")
 
         for cam in db_cameras:
@@ -97,7 +96,7 @@ def _init_firestore_cameras():
                     _pipeline.add_camera(camera_stream)
     except Exception as e:
         import logging
-        logging.getLogger(__name__).error(f"Error initializing Firestore cameras: {e}", exc_info=True)
+        logging.getLogger(__name__).error(f"Error initializing stored cameras: {e}", exc_info=True)
 
 
 def set_monitor(monitor):
@@ -106,8 +105,7 @@ def set_monitor(monitor):
 
 
 def _rebuild_id_map():
-    """Pre-build the Firestore ID -> pipeline config ID mapping."""
-    global _id_map
+    """Pre-build the stored camera ID -> pipeline config ID mapping."""
     _id_map.clear()
 
     if _pipeline is None:
@@ -148,7 +146,7 @@ def _rebuild_id_map():
 
 
 def resolve_camera_id(camera_id: str) -> str:
-    """Resolve a Firestore camera ID to a pipeline camera ID."""
+    """Resolve a stored camera ID to a pipeline camera ID."""
     mapped_id = _id_map.get(camera_id, camera_id)
     if _pipeline:
         if mapped_id in _pipeline._frame_queues:
@@ -169,13 +167,13 @@ def get_camera_health():
         "network": {},
     }
 
-    # Reverse ID map (Pipeline ID -> Firestore ID)
+    # Reverse ID map (Pipeline ID -> stored camera ID)
     rev_map = {v: k for k, v in _id_map.items()}
 
     # Vision pipeline camera status
     if _pipeline:
         for health in _pipeline.get_camera_health():
-            # Translate pipeline ID to Firestore ID for the frontend
+            # Translate pipeline ID to stored camera ID for the frontend
             pid = health["camera_id"]
             matched_id = rev_map.get(pid, pid)
             health["camera_id"] = matched_id
@@ -190,7 +188,7 @@ def get_camera_health():
 
 @router.get("/list")
 def list_cameras():
-    """List all cameras from Firestore (added via Camera Health UI)."""
+    """List all cameras from the datastore (added via Camera Health UI)."""
     cameras = CameraRepository.get_all()
     return [cam.model_dump() for cam in cameras]
 
@@ -238,7 +236,7 @@ def create_camera(data: CameraCreate, current_admin: AdminModel = Depends(get_cu
     """Create a new camera and start it in the vision pipeline immediately (requires admin authentication)."""
     cam = CameraRepository.create(data)
 
-    # Rebuild map FIRST so we know if this Firestore camera maps to a config.yaml camera.
+    # Rebuild map FIRST so we know if this stored camera maps to a config.yaml camera.
     _rebuild_id_map()
 
     if _pipeline:
@@ -248,7 +246,7 @@ def create_camera(data: CameraCreate, current_admin: AdminModel = Depends(get_cu
         if cam.id in _id_map:
             # This camera maps to a config.yaml pipeline entry (e.g. cam_webcam).
             # The pipeline stream should already be running, but if it was previously
-            # killed (e.g. by deleting the old Firestore record), revive it from config.
+            # killed (e.g. by deleting the old camera record), revive it from config.
             mapped_id = _id_map[cam.id]
             if mapped_id not in _pipeline._frame_queues:
                 cameras_config = get_config("cameras")
@@ -392,10 +390,10 @@ def delete_camera(camera_id: str, current_admin: AdminModel = Depends(get_curren
         pipeline_id = resolve_camera_id(camera_id)
 
         # IMPORTANT: Never kill a config.yaml camera (e.g. cam_webcam) from the
-        # pipeline just because the Firestore record was deleted. Config cameras
-        # are permanent infrastructure managed by config.yaml — only the Firestore
+        # pipeline just because the camera record was deleted. Config cameras
+        # are permanent infrastructure managed by config.yaml — only the stored
         # record (the UI entry) is being removed. Dynamic cameras added at runtime
-        # (their IDs are Firestore document IDs, not config IDs) are safe to stop.
+        # (their IDs are datastore document IDs, not config IDs) are safe to stop.
         config_ids = {c["id"] for c in get_config("cameras")}
         if pipeline_id not in config_ids:
             _pipeline.remove_camera(pipeline_id)
@@ -451,7 +449,7 @@ def import_nvr_channels(
     current_admin: AdminModel = Depends(get_current_admin),
 ):
     """
-    Batch-import probed NVR channels as active cameras in Firestore and the vision pipeline.
+    Batch-import probed NVR channels as active cameras and add them to the pipeline.
     """
     imported_cameras = []
     vision_cfg = get_config("vision")

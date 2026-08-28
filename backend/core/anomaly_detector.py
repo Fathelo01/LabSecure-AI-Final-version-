@@ -6,7 +6,6 @@ Detects unknown faces appearing across multiple cameras within a time window.
 import time
 import logging
 import threading
-from collections import defaultdict
 from typing import Optional
 
 import numpy as np

@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 def load_face_database(expected_dim: Optional[int] = None) -> tuple[dict[str, np.ndarray], dict[str, dict]]:
     """
-    Fetch enrolled users and active guests descriptors from Firestore.
+    Fetch enrolled users and active guest descriptors from the datastore.
     
     Args:
         expected_dim: Target embedding dimension (128 for SFace, 512 for InsightFace).
@@ -78,7 +78,7 @@ def load_face_database(expected_dim: Optional[int] = None) -> tuple[dict[str, np
             }
 
     except Exception as db_err:
-        logger.warning(f"Could not load face descriptors from Firestore: {db_err}")
+        logger.warning(f"Could not load face descriptors: {db_err}")
 
     if skipped:
         logger.warning(

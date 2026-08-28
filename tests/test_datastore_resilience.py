@@ -1,28 +1,25 @@
 """
 Unit tests for Quota Exhaustion & Offline Fallback Resilience.
-Validates that when Firestore is unreachable or daily quota is exceeded,
+Validates that when the datastore client fails,
 all repositories and biometric lookups seamlessly function via the local store.
 """
 
-import pytest
 from unittest.mock import patch
-from google.api_core.exceptions import ResourceExhausted
 
 from backend.db.local_store import get_local_store
-from backend.db.schemas import UserModel, UserRole, ScheduleModel, AdminModel, EventCreate, EventType, EventSeverity
+from backend.db.schemas import EventCreate, EventType, EventSeverity
 from backend.db.repositories import (
     UserRepository,
     ScheduleRepository,
     AdminRepository,
     EventRepository,
-    _event_writer,
 )
 from backend.core.encryption import BiometricEncryptor
 import numpy as np
 
 
-def test_event_repository_ring_buffer_zero_firestore_reads():
-    """Live events query should be served directly from in-memory ring buffer without querying Firestore."""
+def test_event_repository_ring_buffer_serves_without_datastore_reads():
+    """Live events query should be served from the in-memory ring buffer alone."""
     ev = EventCreate(
         type=EventType.ACCESS_GRANTED,
         user_id="user_test_ring_01",
@@ -32,17 +29,17 @@ def test_event_repository_ring_buffer_zero_firestore_reads():
     )
     EventRepository.create(ev, flush=False)
 
-    # Calling query should find the event in memory without touching Firestore
-    with patch("backend.db.repositories.get_firestore") as mock_firestore:
+    # Calling query should find the event in memory without touching the store
+    with patch("backend.db.repositories.get_datastore") as mock_client:
         results = EventRepository.query(user_id="user_test_ring_01", limit=10)
         assert len(results) >= 1
         assert results[0].user_id == "user_test_ring_01"
-        # Verify get_firestore was NOT called because ring buffer had the match!
-        mock_firestore.assert_not_called()
+        # Verify get_datastore was NOT called because ring buffer had the match!
+        mock_client.assert_not_called()
 
 
 def test_user_repository_quota_exhaustion_fallback():
-    """When Firestore throws ResourceExhausted (429 Quota Exceeded), UserRepository falls back to LocalStore."""
+    """When the datastore client fails, UserRepository still reads from the local store."""
     local_store = get_local_store()
     test_user_data = {
         "id": "offline_user_99",
@@ -53,7 +50,7 @@ def test_user_repository_quota_exhaustion_fallback():
     }
     local_store.save_document(UserRepository.COLLECTION, "offline_user_99", test_user_data)
 
-    with patch("backend.db.repositories.get_firestore", side_effect=ResourceExhausted("429 Daily quota exceeded")):
+    with patch("backend.db.repositories.get_datastore", side_effect=RuntimeError("429 Daily quota exceeded")):
         from backend.db.cache import get_cache
         get_cache().clear()
 
@@ -69,7 +66,7 @@ def test_user_repository_quota_exhaustion_fallback():
 
 
 def test_biometric_descriptors_offline_decryption(monkeypatch):
-    """Biometric recognition database loads and decrypts successfully from local store when Firestore is quota-blocked."""
+    """Biometric recognition database loads and decrypts successfully from local store when the datastore is quota-blocked."""
     monkeypatch.setenv("LABSECURE_MASTER_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
     local_store = get_local_store()
     encryptor = BiometricEncryptor()
@@ -86,7 +83,7 @@ def test_biometric_descriptors_offline_decryption(monkeypatch):
     }
     local_store.save_document(UserRepository.COLLECTION, "bio_offline_user_01", test_doc)
 
-    with patch("backend.db.repositories.get_firestore", side_effect=ResourceExhausted("429 Quota Exceeded")):
+    with patch("backend.db.repositories.get_datastore", side_effect=RuntimeError("429 Quota Exceeded")):
         from backend.db.cache import get_cache
         get_cache().clear()
 
@@ -98,7 +95,7 @@ def test_biometric_descriptors_offline_decryption(monkeypatch):
 
 
 def test_admin_and_schedule_offline_fallback():
-    """Login and schedule evaluation continue working seamlessly when Firestore is offline."""
+    """Login and schedule evaluation continue working seamlessly when the datastore is offline."""
     local_store = get_local_store()
 
     # Save admin & schedule locally
@@ -120,7 +117,7 @@ def test_admin_and_schedule_offline_fallback():
         "active": True,
     })
 
-    with patch("backend.db.repositories.get_firestore", side_effect=ResourceExhausted("429 Quota Exceeded")):
+    with patch("backend.db.repositories.get_datastore", side_effect=RuntimeError("429 Quota Exceeded")):
         from backend.db.cache import get_cache
         get_cache().clear()
 

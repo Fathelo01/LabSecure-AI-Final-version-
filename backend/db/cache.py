@@ -1,6 +1,6 @@
 """
 LabSecure AI v2 — In-Memory TTL Cache
-Reduces Firestore read operations by caching frequently-accessed data.
+Reduces repeated disk reads by caching frequently-accessed data.
 """
 
 import time

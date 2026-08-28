@@ -55,19 +55,21 @@ def test_user_gdpr_erase_success(client):
     try:
         with patch("backend.db.repositories.UserRepository.get_by_id", return_value=mock_user), \
              patch("backend.db.repositories.UserRepository.delete", return_value=True) as mock_del, \
-             patch("backend.db.firebase_client.get_storage_bucket") as mock_bucket, \
+             patch("backend.services.photo_storage.get_photo_storage") as mock_storage, \
              patch("backend.services.face_db_manager.reload_pipeline_database") as mock_reload, \
              patch("backend.db.repositories.EventRepository.create") as mock_event:
 
-            mock_blob = MagicMock()
-            mock_blob.exists.return_value = True
-            mock_bucket.return_value.blob.return_value = mock_blob
+            # Erasure must delete the photograph through the storage layer,
+            # whichever backend is configured.
+            mock_photos = MagicMock()
+            mock_photos.delete.return_value = True
+            mock_storage.return_value = mock_photos
 
             res = client.post("/api/users/user_123/gdpr-erase")
             assert res.status_code == 200
             assert res.json()["status"] == "erased"
 
-            mock_blob.delete.assert_called_once()
+            mock_photos.delete.assert_called_once()
             mock_del.assert_called_once_with("user_123")
             mock_reload.assert_called_once()
             mock_event.assert_called_once()
@@ -96,19 +98,21 @@ def test_guest_gdpr_erase_success(client):
     try:
         with patch("backend.db.repositories.GuestRepository.get_by_id", return_value=mock_guest), \
              patch("backend.db.repositories.GuestRepository.delete", return_value=True) as mock_del, \
-             patch("backend.db.firebase_client.get_storage_bucket") as mock_bucket, \
+             patch("backend.services.photo_storage.get_photo_storage") as mock_storage, \
              patch("backend.services.face_db_manager.reload_pipeline_database") as mock_reload, \
              patch("backend.db.repositories.EventRepository.create") as mock_event:
 
-            mock_blob = MagicMock()
-            mock_blob.exists.return_value = True
-            mock_bucket.return_value.blob.return_value = mock_blob
+            # Erasure must delete the photograph through the storage layer,
+            # whichever backend is configured.
+            mock_photos = MagicMock()
+            mock_photos.delete.return_value = True
+            mock_storage.return_value = mock_photos
 
             res = client.post("/api/guests/guest_999/gdpr-erase")
             assert res.status_code == 200
             assert res.json()["status"] == "erased"
 
-            mock_blob.delete.assert_called_once()
+            mock_photos.delete.assert_called_once()
             mock_del.assert_called_once_with("guest_999")
             mock_reload.assert_called_once()
             mock_event.assert_called_once()

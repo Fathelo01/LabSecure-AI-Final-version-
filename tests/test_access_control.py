@@ -3,11 +3,10 @@ Unit tests for LabSecure AccessController logic.
 """
 
 import pytest
-from datetime import datetime
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from backend.core.access_control import AccessController
-from backend.db.schemas import SystemState, GuestModel, EventType
+from backend.db.schemas import SystemState, EventType
 
 
 @pytest.fixture

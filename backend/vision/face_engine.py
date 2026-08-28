@@ -4,7 +4,6 @@ High-performance face detection and 128-d feature extraction using OpenCV YuNet 
 100% Apache 2.0 Licensed — Approved for commercial deployment and SaaS monetization.
 """
 
-import os
 import logging
 import threading
 import urllib.request
@@ -111,7 +110,6 @@ class FaceEngine:
 
             # Optional InsightFace mode
             try:
-                import insightface
                 from insightface.app import FaceAnalysis
 
                 provider_map = {

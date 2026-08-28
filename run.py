@@ -55,6 +55,7 @@ FRONTEND_PORT = 5173
 # Track child processes for clean shutdown
 _processes = []
 _ngrok_proc = None
+_ngrok_url = None
 
 
 def get_venv_python():
@@ -167,7 +168,12 @@ def kill_port(port):
     """Kill any process listening on the given port (cross-platform for Windows, macOS, Linux)."""
     if platform.system() == "Windows":
         try:
-            output = subprocess.check_output(f"netstat -ano | findstr :{port}", shell=True, text=True, stderr=subprocess.DEVNULL)
+            # No shell: netstat's output is filtered in Python instead, so the
+            # port value never reaches a command interpreter.
+            output = subprocess.check_output(
+                ["netstat", "-ano"], text=True, stderr=subprocess.DEVNULL, timeout=10,
+            )
+            output = "\n".join(l for l in output.splitlines() if f":{port}" in l)
             for line in output.strip().split("\n"):
                 parts = line.strip().split()
                 if len(parts) >= 5 and "LISTENING" in line:
@@ -243,6 +249,13 @@ def _ngrok_failure_hint(log_path: str) -> str:
     try:
         with open(log_path, "r", encoding="utf-8", errors="replace") as f:
             log = f.read()
+        if "ERR_NGROK_334" in log or "is already online" in log:
+            return (
+                "Another ngrok tunnel is already using your free endpoint.\n"
+                "      Stop it with:  "
+                + ("taskkill /F /IM ngrok.exe" if os.name == "nt" else "pkill -f 'ngrok http'")
+                + "\n      (the free plan allows one online endpoint at a time)"
+            )
         if "not authenticated" in log or "ERR_NGROK_4018" in log:
             return (
                 "Ngrok needs an authtoken. Run:\n"
@@ -254,9 +267,61 @@ def _ngrok_failure_hint(log_path: str) -> str:
     return "See ngrok.log in the project root for details."
 
 
+def _kill_stale_ngrok():
+    """
+    Terminate any ngrok tunnel left over from a previous run.
+
+    The free plan allows one online endpoint, so a leftover process makes every
+    new tunnel fail with ERR_NGROK_334.
+    """
+    killed = False
+
+    if os.name == "nt":
+        # taskkill by image name: Windows has no pgrep, and matching on the
+        # command line would need WMIC, which is deprecated.
+        try:
+            result = subprocess.run(
+                ["taskkill", "/F", "/IM", "ngrok.exe"],
+                capture_output=True, text=True, timeout=10,
+            )
+            killed = result.returncode == 0
+            if killed:
+                print("   ↳ stopped leftover ngrok.exe")
+        except Exception:
+            pass
+    else:
+        try:
+            result = subprocess.run(
+                ["pgrep", "-f", "ngrok http"],
+                capture_output=True, text=True, timeout=5,
+            )
+            pids = [int(x) for x in result.stdout.split() if x.strip().isdigit()]
+        except Exception:
+            pids = []
+
+        for pid in pids:
+            if pid == os.getpid():
+                continue
+            try:
+                os.kill(pid, signal.SIGTERM)
+                print(f"   ↳ stopped leftover ngrok (pid {pid})")
+                killed = True
+            except (ProcessLookupError, PermissionError):
+                pass
+
+    if killed:
+        time.sleep(1)
+
+
 def start_ngrok():
     """Launch ngrok tunnel to the frontend (optional — failure won't stop other services)."""
-    global _ngrok_proc
+    global _ngrok_proc, _ngrok_url
+    _ngrok_url = None
+
+    # Kill any previous tunnel first. The free plan permits a single online
+    # endpoint, so a leftover process from an earlier run makes every new
+    # tunnel fail with ERR_NGROK_334.
+    _kill_stale_ngrok()
     kill_port(4040)  # ngrok admin port
     print("🚀 Starting ngrok tunnel (optional)...")
     log_path = os.path.join(PROJECT_ROOT, "ngrok.log")
@@ -290,8 +355,8 @@ def start_ngrok():
                 data = json.loads(resp.read().decode())
                 tunnels = data.get("tunnels", [])
                 if tunnels:
-                    url = tunnels[0]["public_url"]
-                    print(f"   ✓ Public URL: {url}")
+                    _ngrok_url = tunnels[0]["public_url"]
+                    print(f"   ✓ Public URL: {_ngrok_url}")
                     return proc
         except Exception:
             pass
@@ -302,7 +367,8 @@ def start_ngrok():
         _ngrok_proc = None
         return None
 
-    print("   ⚠️  Ngrok started but couldn't fetch URL. Check http://localhost:4040")
+    print("   ⚠️  Ngrok started but no tunnel was reported.")
+    print(f"   {_ngrok_failure_hint(log_path)}")
     return proc
 
 
@@ -382,7 +448,10 @@ if __name__ == "__main__":
             print(f"  LAN IP:   {lan_ip}  ← set this in hardware/pico_servo_control.py BACKEND_URL")
             print(f"  Pico API: http://{lan_ip}:{BACKEND_PORT}/api/doors/hardware/state")
         if _ngrok_proc is not None and _ngrok_proc.poll() is None:
-            print("  Ngrok:    Check URL above")
+            if _ngrok_url:
+                print(f"  Ngrok:    {_ngrok_url}")
+            else:
+                print("  Ngrok:    running, but no public URL (see the warning above)")
         else:
             print("  Ngrok:    skipped (optional — local URLs work fine)")
         print()

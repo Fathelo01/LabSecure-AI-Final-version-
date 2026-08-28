@@ -23,7 +23,6 @@ class CameraMonitor:
 
     def __init__(self):
         net_config = get_config("network")
-        cam_config = get_config("cameras")
 
         self.switch_ip = net_config.get("switch_ip", "")
         self.ping_interval = net_config.get("ping_interval_seconds", 30)
