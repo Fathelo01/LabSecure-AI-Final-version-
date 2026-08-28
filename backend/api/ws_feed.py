@@ -30,6 +30,10 @@ _pipeline = None
 # Auth timeout: client must send the auth message within this many seconds
 _AUTH_TIMEOUT_SECONDS = 5.0
 
+# Roles permitted to watch live camera video. Teachers get scheduling and
+# attendance, but surveillance footage is an admin-only surface.
+_FEED_ROLES = {"admin"}
+
 
 def set_pipeline(pipeline):
     global _pipeline
@@ -37,7 +41,7 @@ def set_pipeline(pipeline):
 
 
 def _resolve_camera_id(camera_id: str) -> str:
-    """Resolve a Firestore camera ID to a pipeline camera ID using the shared map."""
+    """Resolve a stored camera ID to a pipeline camera ID using the shared map."""
     from backend.api.cameras import resolve_camera_id
     return resolve_camera_id(camera_id)
 
@@ -95,13 +99,23 @@ async def feed_websocket(websocket: WebSocket, camera_id: str):
         return
 
     try:
-        import jwt
-        from backend.api.auth import JWT_SECRET, JWT_ALGORITHM
-        jwt.decode(msg["token"], JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        from backend.api.auth import decode_token
+        # decode_token enforces the "access" type and the revocation denylist.
+        # Accepting any signed JWT here would let a 7-day refresh token — or a
+        # logged-out session — stream live camera video.
+        claims = decode_token(msg["token"], "access")
     except Exception as auth_err:
         logger.warning(f"[{camera_id}] WS auth failed: {auth_err}")
         await websocket.send_text(json.dumps({"type": "auth_fail", "reason": "Invalid token"}))
         await websocket.close(code=4001)
+        return
+
+    if claims.get("role") not in _FEED_ROLES:
+        logger.warning(
+            f"[{camera_id}] WS auth rejected: role {claims.get('role')!r} may not view camera feeds"
+        )
+        await websocket.send_text(json.dumps({"type": "auth_fail", "reason": "Insufficient privileges"}))
+        await websocket.close(code=4003)
         return
 
     await websocket.send_text(json.dumps({"type": "auth_ok"}))

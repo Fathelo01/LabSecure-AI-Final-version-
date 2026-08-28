@@ -22,7 +22,15 @@ from machine import Pin, PWM
 WIFI_SSID = "YOUR_WIFI_SSID"
 WIFI_PASSWORD = "YOUR_WIFI_PASSWORD"
 BACKEND_URL = "http://192.168.1.100:8000"  # Set to your server LAN IP
-PICO_API_KEY = ""  # Optional: matches PICO_API_KEY env var on server
+# REQUIRED. Must match this device's entry in PICO_DEVICE_KEYS on the server,
+# which has the form "device-id:key,device-id:key". Each controller gets its
+# OWN key so a lost or compromised unit can be revoked on its own.
+#
+# This controller holds no authority: it reads lock state and drives a servo.
+# It cannot authenticate a person and cannot unlock anything the server has not
+# already unlocked. Mount it on the secure side of the door regardless.
+PICO_DEVICE_ID = "door-lab-a"
+PICO_API_KEY = ""
 
 SERVO_PIN = 15  # GP15
 
@@ -101,7 +109,7 @@ def connect_wifi():
 def http_get_json(url):
     res = None
     try:
-        headers = {"X-Pico-Key": PICO_API_KEY} if PICO_API_KEY else {}
+        headers = {"X-Pico-Key": PICO_API_KEY, "X-Pico-Device-Id": PICO_DEVICE_ID} if PICO_API_KEY else {}
         res = urequests.get(url, headers=headers)
         status = getattr(res, "status_code", 200)
         if status != 200:

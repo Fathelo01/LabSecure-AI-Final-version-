@@ -13,7 +13,7 @@
  */
 
 import type { AxiosInstance, AxiosRequestConfig } from 'axios';
-import { establishSession } from './authSession';
+import { establishSession, isSessionValid } from './authSession';
 
 export const MOCK_ENABLED = import.meta.env.VITE_MOCK === 'true';
 
@@ -235,7 +235,7 @@ const routes: Route[] = [
 // ── Install the mock adapter onto an axios instance ───────────────────────
 export function installMock(api: AxiosInstance) {
     // Auto-bypass login: seed a token + default role so the app starts signed in.
-    if (!localStorage.getItem('admin_token')) establishSession('mock-token', 'admin');
+    if (!isSessionValid()) establishSession('mock-token', 'admin');
 
     api.defaults.adapter = async (config) => {
         const method = (config.method || 'get').toLowerCase();

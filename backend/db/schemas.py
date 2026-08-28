@@ -1,6 +1,6 @@
 """
 LabSecure AI v2 — Pydantic Schema Models
-Data models for all Firestore entities with validation and serialization.
+Data models for all stored entities with validation and serialization.
 """
 
 from datetime import datetime
@@ -62,6 +62,9 @@ class EventType(str, Enum):
     ADMIN_LOGIN_FAILED = "admin_login_failed"
     FACE_ENROLLED = "face_enrolled"
     GDPR_ERASURE = "gdpr_erasure"
+    GDPR_EXPORT = "gdpr_export"
+    BIOMETRIC_PURGED = "biometric_purged"
+    CONSENT_RECORDED = "consent_recorded"
     DOOR_LOCKED = "door_locked"
     DOOR_UNLOCKED = "door_unlocked"
     SIM_CLOCK_SET = "sim_clock_set"
@@ -84,6 +87,7 @@ class UserCreate(BaseModel):
     biometric_consent: bool = Field(False, description="Has user signed/agreed to the biometric disclosure?")
     consent_timestamp: Optional[datetime] = None
     consent_ip: Optional[str] = None
+    consent_version: Optional[str] = Field(None, description="Version of the consent form signed, e.g. 'v1.2'")
 
 
 class UserModel(BaseModel):
@@ -95,6 +99,7 @@ class UserModel(BaseModel):
     biometric_consent: bool = False
     consent_timestamp: Optional[datetime] = None
     consent_ip: Optional[str] = None
+    consent_version: Optional[str] = None  # e.g. "v1.2" — version of privacy notice signed
     face_encoding_ref: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
@@ -108,7 +113,7 @@ class UserModel(BaseModel):
 
     model_config = {"extra": "ignore"}
 
-    def to_firestore(self) -> dict:
+    def to_document(self) -> dict:
         data = self.model_dump(exclude={"id"}, exclude_none=True)
         data["role"] = self.role.value
         if self.created_at:
@@ -193,9 +198,9 @@ class ScheduleModel(BaseModel):
 
     model_config = {"extra": "ignore"}
 
-    def to_firestore(self) -> dict:
+    def to_document(self) -> dict:
         data = self.model_dump(exclude={"id"}, exclude_none=True)
-        # Store day_times as plain dicts for Firestore
+        # Store day_times as plain dicts
         if data.get("day_times"):
             data["day_times"] = {
                 day: (w if isinstance(w, dict) else w.model_dump() if hasattr(w, "model_dump") else w)
@@ -260,7 +265,7 @@ class PermissionModel(BaseModel):
 
     model_config = {"extra": "ignore"}
 
-    def to_firestore(self) -> dict:
+    def to_document(self) -> dict:
         data = self.model_dump(exclude={"id"}, exclude_none=True)
         return data
 
@@ -304,7 +309,7 @@ class GuestModel(BaseModel):
     consent_timestamp: Optional[datetime] = None
     consent_ip: Optional[str] = None
 
-    def to_firestore(self) -> dict:
+    def to_document(self) -> dict:
         data = self.model_dump(exclude={"id"}, exclude_none=True)
         return data
 
@@ -331,7 +336,7 @@ class EventModel(BaseModel):
     recorded_at: Optional[datetime] = None
     severity: str = "info"
 
-    def to_firestore(self) -> dict:
+    def to_document(self) -> dict:
         data = self.model_dump(exclude={"id"}, exclude_none=True)
         return data
 
@@ -373,6 +378,14 @@ class AccessDecision(BaseModel):
     role: Optional[str] = None
     liveness_score: float = 0.0
     confidence: float = 0.0
+    # Which room the decision was made for, and which schedule authorized it.
+    # Recorded so the audit trail states what was actually evaluated rather
+    # than leaving the room implicit.
+    room_id: Optional[str] = None
+    schedule_id: Optional[str] = None
+    # Short machine-readable code for dashboards and tests; `reason` stays
+    # human-readable for the event log.
+    code: Optional[str] = None
 
 
 # ── Camera Config ──────────────────────────────────────
@@ -454,7 +467,7 @@ class RoomModel(BaseModel):
 
     model_config = {"extra": "ignore"}
 
-    def to_firestore(self) -> dict:
+    def to_document(self) -> dict:
         data = self.model_dump(exclude={"id"}, exclude_none=True)
         return data
 
@@ -467,9 +480,12 @@ class RoomUpdate(BaseModel):
 
 # ── Admin ─────────────────────────────────────────────
 
+CURRENT_CONSENT_VERSION = "v1.0"  # Bump this whenever the privacy notice text changes
+
+
 class AdminCreate(BaseModel):
     username: str = Field(..., min_length=3, max_length=50)
-    password: str = Field(..., min_length=5, max_length=128)
+    password: str = Field(..., min_length=8, max_length=128)
     role: str = Field(default="admin")  # "admin" or "teacher"
 
 
@@ -478,10 +494,12 @@ class AdminModel(BaseModel):
     username: str
     password_hash: str
     role: str = "admin"  # "admin" or "teacher"
+    mfa_enabled: bool = False
+    totp_secret_encrypted: Optional[str] = None  # AES-256-GCM encrypted TOTP secret
     created_at: Optional[datetime] = None
 
     model_config = {"extra": "ignore"}
 
-    def to_firestore(self) -> dict:
+    def to_document(self) -> dict:
         data = self.model_dump(exclude={"id"}, exclude_none=True)
         return data

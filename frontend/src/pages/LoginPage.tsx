@@ -15,6 +15,9 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
     const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // Step 2 of MFA login: set once the server answers with mfa_required.
+    const [mfaToken, setMfaToken] = useState<string | null>(null);
+    const [totpCode, setTotpCode] = useState('');
 
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -22,14 +25,38 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
         setLoading(true);
 
         try {
+            if (mfaToken) {
+                const res = await authApi.validateMfa(mfaToken, totpCode);
+                establishSession(res.access_token, res.role, username, res.expires_in);
+                onLoginSuccess(res.access_token, res.role);
+                return;
+            }
+
             const res = await authApi.login(username, password);
-            establishSession(res.access_token, res.role, username);
+            if (res.mfa_required && res.mfa_token) {
+                setMfaToken(res.mfa_token);
+                setTotpCode('');
+                return;
+            }
+            establishSession(res.access_token, res.role, username, res.expires_in);
             onLoginSuccess(res.access_token, res.role);
         } catch (err: any) {
             setError(err.response?.data?.detail || 'Invalid credentials');
+            // A rejected code sends the user back to the start: the challenge
+            // token is single-use, so it cannot be retried.
+            if (mfaToken && err.response?.status === 401) {
+                setMfaToken(null);
+                setPassword('');
+            }
         } finally {
             setLoading(false);
         }
+    };
+
+    const cancelMfa = () => {
+        setMfaToken(null);
+        setTotpCode('');
+        setError(null);
     };
 
     return (
@@ -78,6 +105,39 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
                         </div>
                     )}
 
+                    {mfaToken ? (
+                        <div className="form-group">
+                            <label className="form-label">Authentication code</label>
+                            <p style={{ color: 'var(--text-secondary)', fontSize: 13, margin: '0 0 8px' }}>
+                                Enter the 6-digit code from your authenticator app.
+                            </p>
+                            <input
+                                type="text"
+                                className="form-input"
+                                inputMode="numeric"
+                                autoComplete="one-time-code"
+                                pattern="[0-9]{6}"
+                                maxLength={6}
+                                placeholder="000000"
+                                style={{ letterSpacing: '0.4em', textAlign: 'center', fontSize: 20 }}
+                                value={totpCode}
+                                onChange={e => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                                autoFocus
+                                required
+                            />
+                            <button
+                                type="button"
+                                onClick={cancelMfa}
+                                style={{
+                                    background: 'transparent', border: 'none', padding: '8px 0 0',
+                                    color: 'var(--text-tertiary)', cursor: 'pointer', fontSize: 13,
+                                }}
+                            >
+                                Back to sign in
+                            </button>
+                        </div>
+                    ) : (
+                    <>
                     <div className="form-group">
                         <label className="form-label">Username</label>
                         <div style={{ position: 'relative' }}>
@@ -131,15 +191,17 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
                             </button>
                         </div>
                     </div>
+                    </>
+                    )}
 
                     <button
                         type="submit"
                         className="btn btn-primary"
                         style={{ width: '100%', marginTop: 8, height: 44 }}
-                        disabled={loading}
+                        disabled={loading || (Boolean(mfaToken) && totpCode.length !== 6)}
                     >
                         {loading ? <CircleNotch size={18} className="spin" /> : <SignIn size={18} weight="bold" />}
-                        {loading ? 'Signing in...' : 'Sign In'}
+                        {loading ? 'Signing in...' : mfaToken ? 'Verify code' : 'Sign In'}
                     </button>
                 </form>
             </div>

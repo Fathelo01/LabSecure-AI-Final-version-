@@ -9,11 +9,11 @@ import {
     WarningOctagon, UserGear, List, LockKey, X
 } from '@phosphor-icons/react';
 import { IconContext } from '@phosphor-icons/react';
-import { emergencyApi } from './api/client';
+import { authApi, emergencyApi } from './api/client';
 import { MOCK_ENABLED } from './api/mock';
 import { ConfirmHost, confirmDialog } from './components/ui/ConfirmDialog';
 import { ToastHost } from './components/ui/Toast';
-import { clearSession, getStoredRole, isSessionValid } from './api/authSession';
+import { bootstrapSession, clearSession, getStoredRole, isSessionValid } from './api/authSession';
 import type { SystemState } from './api/types';
 import { ThemeToggle } from './components/ThemeToggle';
 
@@ -231,27 +231,33 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
 function AppContent() {
     const navigate = useNavigate();
     const [isAuthenticated, setIsAuthenticated] = useState(isSessionValid);
+    // The access token lives in memory, so a reload starts with no session and
+    // we exchange the httpOnly refresh cookie for one before deciding to show
+    // the login screen.
+    const [isBooting, setIsBooting] = useState(!isSessionValid());
     const [role, setRole] = useState<UserRole>(getStoredRole);
     const [emergency, setEmergency] = useState<SystemState | null>(null);
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const isNarrow = useIsNarrow();
 
-    const expireSession = useCallback(() => {
-        clearSession();
-        setIsAuthenticated(false);
-    }, []);
-
     useEffect(() => {
-        if (!isAuthenticated) return;
+        let cancelled = false;
+        if (!isBooting) return;
 
-        const checkExpiry = () => {
-            if (!isSessionValid()) expireSession();
-        };
+        bootstrapSession()
+            .then((restored) => {
+                if (cancelled) return;
+                if (restored) {
+                    setRole(getStoredRole());
+                    setIsAuthenticated(true);
+                }
+            })
+            .finally(() => {
+                if (!cancelled) setIsBooting(false);
+            });
 
-        checkExpiry();
-        const interval = setInterval(checkExpiry, 30000);
-        return () => clearInterval(interval);
-    }, [isAuthenticated, expireSession]);
+        return () => { cancelled = true; };
+    }, [isBooting]);
 
     useEffect(() => {
         if (!isAuthenticated) return;
@@ -270,9 +276,24 @@ function AppContent() {
             danger: true,
         });
         if (!confirmed) return;
+        // Tell the server first so the refresh token is actually revoked —
+        // clearing local state alone would leave it usable for 7 days.
+        try {
+            await authApi.logout();
+        } catch {
+            /* Already invalid server-side; clear locally regardless. */
+        }
         clearSession();
         setIsAuthenticated(false);
     };
+
+    if (isBooting) {
+        return (
+            <div className="app-booting" role="status" aria-live="polite">
+                Restoring session…
+            </div>
+        );
+    }
 
     if (!isAuthenticated) {
         return <LoginPage onLoginSuccess={(_token, loginRole) => {

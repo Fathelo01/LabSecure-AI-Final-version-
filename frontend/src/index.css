@@ -2454,3 +2454,14 @@ th.cell-name {
     padding: 12px;
   }
 }
+/* Shown while the httpOnly refresh cookie is exchanged for an access token
+   on app start, before we know whether to render the app or the login page. */
+.app-booting {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-main);
+    color: var(--text-secondary);
+    font-size: 15px;
+}

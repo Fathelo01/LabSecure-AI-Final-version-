@@ -28,22 +28,40 @@ if (MOCK_ENABLED) {
     installMock(api);
 }
 
-import { clearSession } from './authSession';
+import { clearSession, getAccessToken, refreshAccessToken, shouldRefresh } from './authSession';
 
-// Interceptor to attach the auth token to all requests
-api.interceptors.request.use((config) => {
-    const token = localStorage.getItem('admin_token');
+// Send the refresh cookie on same-origin calls so /api/auth/refresh works.
+api.defaults.withCredentials = true;
+
+// Attach the in-memory access token, refreshing proactively when it is close
+// to expiry so the user never sees a request fail at the 15-minute boundary.
+api.interceptors.request.use(async (config) => {
+    if (shouldRefresh()) {
+        await refreshAccessToken();
+    }
+    const token = getAccessToken();
     if (token) {
         config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
 });
 
-// Interceptor to clear session and redirect to login on 401 Unauthorized
+// On 401, try exactly one silent refresh and replay the request. Only if that
+// also fails do we drop the session and send the user to the login screen.
 api.interceptors.response.use(
     (response) => response,
-    (error) => {
-        if (error.response && error.response.status === 401) {
+    async (error) => {
+        const original = error.config;
+        const isAuthCall = original?.url?.includes('/api/auth/refresh');
+
+        if (error.response?.status === 401 && original && !original._retried && !isAuthCall) {
+            original._retried = true;
+            if (await refreshAccessToken()) {
+                return api(original);
+            }
+        }
+
+        if (error.response?.status === 401) {
             clearSession();
             if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
                 window.location.href = '/login';
@@ -201,10 +219,11 @@ export function createFeedSocket(cameraId: string): WebSocket {
         : `${proto}://${window.location.host}`;
     const ws = new WebSocket(`${wsBase}/ws/feed/${cameraId}`);
 
-    // Send auth message as soon as the connection is open
-    ws.addEventListener('open', () => {
-        const token = localStorage.getItem('admin_token');
-        ws.send(JSON.stringify({ type: 'auth', token: token ?? '' }));
+    // Send auth message as soon as the connection is open. The server requires
+    // an access token here — a refresh token is rejected.
+    ws.addEventListener('open', async () => {
+        if (shouldRefresh()) await refreshAccessToken();
+        ws.send(JSON.stringify({ type: 'auth', token: getAccessToken() ?? '' }));
     }, { once: true });
 
     return ws;
@@ -212,9 +231,18 @@ export function createFeedSocket(cameraId: string): WebSocket {
 
 // ── Auth ────────────────────────────────────────────────
 export const authApi = {
-    login: (username: string, password: string) => {
-        return api.post<{ access_token: string, token_type: string, role: string }>('/api/auth/login', { username, password }).then(r => r.data);
+    login: (username: string, password: string, totpCode?: string) => {
+        return api.post<{
+            access_token: string; token_type: string; role: string;
+            expires_in: number; mfa_required: boolean; mfa_token?: string;
+        }>('/api/auth/login', { username, password, totp_code: totpCode }).then(r => r.data);
     },
+    validateMfa: (mfaToken: string, code: string) =>
+        api.post<{ access_token: string; role: string; expires_in: number }>(
+            '/api/auth/mfa/validate', { mfa_token: mfaToken, code }
+        ).then(r => r.data),
+    logout: () =>
+        api.post('/api/auth/logout').then(r => r.data),
     getMe: () =>
         api.get<any>('/api/auth/me').then(r => r.data),
     listAdmins: () =>
