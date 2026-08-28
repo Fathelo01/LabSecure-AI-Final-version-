@@ -1,7 +1,8 @@
 /* App.tsx — Root Application with Router, Layout, and Role-Based Access */
 
 import { BrowserRouter, Routes, Route, NavLink, useLocation, Navigate, useNavigate } from 'react-router-dom';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, Component } from 'react';
+import type { ErrorInfo, ReactNode } from 'react';
 import {
     SquaresFour, VideoCamera, LockSimpleOpen, Scroll, Pulse,
     Door, UsersThree, CalendarCheck, Key, UserPlus,
@@ -175,6 +176,58 @@ function TeacherRouteGuard({ role, children }: { role: UserRole; children: React
     return <>{children}</>;
 }
 
+// ── Global Error Boundary ──────────────────────────────────
+interface ErrorBoundaryState { hasError: boolean; error: Error | null; }
+
+class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryState> {
+    constructor(props: { children: ReactNode }) {
+        super(props);
+        this.state = { hasError: false, error: null };
+    }
+
+    static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+        return { hasError: true, error };
+    }
+
+    componentDidCatch(error: Error, info: ErrorInfo) {
+        console.error('[LabSecure] Unhandled render error:', error, info);
+    }
+
+    render() {
+        if (this.state.hasError) {
+            return (
+                <div style={{
+                    display: 'flex', flexDirection: 'column', alignItems: 'center',
+                    justifyContent: 'center', minHeight: '100vh', padding: '40px 20px',
+                    textAlign: 'center', background: 'var(--bg-main, #0f1117)',
+                    color: 'var(--text-main, #f0f0f0)',
+                }}>
+                    <div style={{
+                        width: 72, height: 72, borderRadius: '50%', marginBottom: 24,
+                        background: 'rgba(239,68,68,0.15)', display: 'flex',
+                        alignItems: 'center', justifyContent: 'center', fontSize: 32,
+                    }}>⚠️</div>
+                    <h2 style={{ margin: '0 0 8px', fontSize: 22 }}>Something went wrong</h2>
+                    <p style={{ color: 'var(--text-secondary, #999)', maxWidth: 420, marginBottom: 28, lineHeight: 1.5 }}>
+                        {this.state.error?.message || 'An unexpected error occurred in the UI.'}
+                    </p>
+                    <button
+                        onClick={() => window.location.reload()}
+                        style={{
+                            padding: '10px 28px', borderRadius: 8, border: 'none',
+                            background: 'var(--color-primary, #6366f1)', color: '#fff',
+                            fontSize: 14, fontWeight: 600, cursor: 'pointer',
+                        }}
+                    >
+                        Reload page
+                    </button>
+                </div>
+            );
+        }
+        return this.props.children;
+    }
+}
+
 function AppContent() {
     const navigate = useNavigate();
     const [isAuthenticated, setIsAuthenticated] = useState(isSessionValid);
@@ -314,12 +367,14 @@ function AppContent() {
 
 export default function App() {
     return (
-        <IconContext.Provider value={{ weight: 'duotone', size: 20 }}>
-            <BrowserRouter>
-                <AppContent />
-                <ConfirmHost />
-                <ToastHost />
-            </BrowserRouter>
-        </IconContext.Provider>
+        <AppErrorBoundary>
+            <IconContext.Provider value={{ weight: 'duotone', size: 20 }}>
+                <BrowserRouter>
+                    <AppContent />
+                    <ConfirmHost />
+                    <ToastHost />
+                </BrowserRouter>
+            </IconContext.Provider>
+        </AppErrorBoundary>
     );
 }

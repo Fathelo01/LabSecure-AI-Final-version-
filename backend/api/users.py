@@ -133,8 +133,22 @@ async def enroll_face(user_id: str, photo: UploadFile = File(...), current_admin
             detail="Biometric enrollment denied. Consent form has not been signed for this user."
         )
 
+    # Validate file size (max 10 MB) and MIME type before running inference
+    MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
+    ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp"}
+    if photo.size is not None and photo.size > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Photo exceeds the 10 MB size limit.")
+    content_type = (photo.content_type or "").split(";")[0].strip().lower()
+    if content_type and content_type not in ALLOWED_CONTENT_TYPES:
+        raise HTTPException(
+            status_code=415,
+            detail=f"Unsupported file type '{content_type}'. Accepted: JPEG, PNG, WebP."
+        )
+
     # Read photo bytes (fast — no inference yet)
     image_bytes = await photo.read()
+    if len(image_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Photo exceeds the 10 MB size limit.")
     nparr = np.frombuffer(image_bytes, np.uint8)
     frame = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
     if frame is None:

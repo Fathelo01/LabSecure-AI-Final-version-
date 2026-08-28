@@ -4,7 +4,7 @@
 app:
   name: "LabSecure AI v2"
   version: "2.0.0"
-  debug: true
+  debug: false  # Set APP_DEBUG=true env var when running locally if needed
   host: "0.0.0.0"
   port: 8000
   cors_origins:

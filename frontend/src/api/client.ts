@@ -180,20 +180,34 @@ export const roomsApi = {
 };
 
 // ── WebSocket Feed ──────────────────────────────────────
+/**
+ * Create an authenticated WebSocket for the camera feed.
+ *
+ * Authentication is performed via a post-connect JSON handshake:
+ *   1. Connect to /ws/feed/{cameraId}
+ *   2. Send: {"type": "auth", "token": "<jwt>"}
+ *   3. Server replies: {"type": "auth_ok"} then starts streaming frames
+ *
+ * This avoids placing the JWT in the URL query string, which would be
+ * logged by web servers, proxies, and appear in browser history.
+ */
 export function createFeedSocket(cameraId: string): WebSocket {
     if (MOCK_ENABLED) {
         return createFakeFeedSocket();
     }
-    // Connect relative to the page and let the Vite dev-server `/ws` proxy
-    // forward to the backend. This works on localhost, LAN IPs, and ngrok
-    // (where only the frontend port is tunneled and https requires wss).
     const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
     const wsBase = API_BASE
         ? API_BASE.replace(/^http/, 'ws')
         : `${proto}://${window.location.host}`;
-    const token = localStorage.getItem('admin_token');
-    const tokenParam = token ? `?token=${encodeURIComponent(token)}` : '';
-    return new WebSocket(`${wsBase}/ws/feed/${cameraId}${tokenParam}`);
+    const ws = new WebSocket(`${wsBase}/ws/feed/${cameraId}`);
+
+    // Send auth message as soon as the connection is open
+    ws.addEventListener('open', () => {
+        const token = localStorage.getItem('admin_token');
+        ws.send(JSON.stringify({ type: 'auth', token: token ?? '' }));
+    }, { once: true });
+
+    return ws;
 }
 
 // ── Auth ────────────────────────────────────────────────

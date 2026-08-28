@@ -37,19 +37,46 @@ async def lifespan(app: FastAPI):
     logger.info("  LabSecure AI v2 — Starting Up")
     logger.info("=" * 60)
 
+    # ── Production Security Validation ────────────────────
+    import os
+    _cfg_debug = app_config.get("debug", False)
+    _jwt_secret = os.environ.get("LABSECURE_JWT_SECRET", "")
+    _is_dev_secret = (not _jwt_secret) or _jwt_secret == "DEV_SECRET_KEY_CHANGE_ME_IN_PROD"
+    if _is_dev_secret and not _cfg_debug:
+        raise RuntimeError(
+            "STARTUP ABORTED: LABSECURE_JWT_SECRET is not set or uses the insecure dev default. "
+            "Set a strong random secret (e.g. `openssl rand -hex 32`) before running in production."
+        )
+
+    _master_key = os.environ.get("LABSECURE_MASTER_KEY", "")
+    if not _master_key and not _cfg_debug:
+        logger.warning(
+            "⚠️ LABSECURE_MASTER_KEY is not set. The encryption key will be auto-generated "
+            "and saved to .master.key — THIS FILE MUST BE BACKED UP or all biometric data "
+            "will be permanently unrecoverable if the container is recreated."
+        )
+
     # ── Seed Default Admin ─────────────────────────────────
     try:
-        import os
         from backend.db.repositories import AdminRepository
         from backend.db.schemas import AdminCreate
         admins = AdminRepository.get_all()
         if not admins:
             default_user = os.environ.get("ADMIN_DEFAULT_USER", "admin")
-            default_pass = os.environ.get("ADMIN_DEFAULT_PASS", "admin")
-            logger.warning(
-                f"⚠️ No admins found. Creating initial admin account ('{default_user}'). "
-                "Change this password immediately via Admin Accounts page!"
-            )
+            default_pass = os.environ.get("ADMIN_DEFAULT_PASS", "")
+            if not default_pass:
+                import secrets as _secrets
+                default_pass = _secrets.token_urlsafe(16)
+                logger.warning(
+                    f"⚠️ ADMIN_DEFAULT_PASS not set. Creating initial admin '{default_user}' "
+                    f"with auto-generated password: {default_pass}\n"
+                    "  ↳ Save this password — it will not be shown again!"
+                )
+            else:
+                logger.warning(
+                    f"⚠️ No admins found. Creating initial admin account ('{default_user}'). "
+                    "Change this password immediately via Admin Accounts page!"
+                )
             AdminRepository.create(AdminCreate(username=default_user, password=default_pass))
     except Exception as e:
         logger.warning(f"Failed to check/seed default admin: {e}")
@@ -126,7 +153,8 @@ async def lifespan(app: FastAPI):
         logger.warning(f"✗ Door auto-lock thread failed: {e}")
 
     # ── Database Biometric Encryption Migration ────────────
-    # Requires LABSECURE_MASTER_KEY env var (64-char hex, 32 bytes).
+    # Runs once: gated by a 'biometric_migration_v1_complete' flag in Firestore.
+    # After the first successful run the flag is set and this block is a no-op.
     try:
         from backend.db.firebase_client import get_firestore
         from backend.core.encryption import BiometricEncryptor
@@ -134,59 +162,70 @@ async def lifespan(app: FastAPI):
         from google.cloud import firestore
 
         db = get_firestore()
-        encryptor = BiometricEncryptor()
 
-        # 1. Migrate Users
-        users_ref = db.collection("users").stream()
-        migrated_users = 0
-        for doc in users_ref:
-            data = doc.to_dict()
-            if "face_descriptor" in data and "face_descriptor_encrypted" not in data:
-                desc = data["face_descriptor"]
-                if desc and isinstance(desc, list) and len(desc) in (128, 512):
-                    embedding_arr = np.array(desc, dtype=np.float32)
-                    serialized = BiometricEncryptor.serialize_embedding(embedding_arr)
-                    encrypted_payload = encryptor.encrypt(serialized)
-                    db.collection("users").document(doc.id).update({
-                        "face_descriptor_encrypted": encrypted_payload,
-                        "face_descriptor": firestore.DELETE_FIELD,
-                    })
-                    migrated_users += 1
-        if migrated_users > 0:
-            logger.info(f"✓ Migrated {migrated_users} user face descriptors to encrypted format.")
+        # Check migration flag — skip if already completed
+        migration_flag_ref = db.collection("_system").document("biometric_migration_v1")
+        flag_doc = migration_flag_ref.get()
+        if flag_doc.exists and flag_doc.to_dict().get("complete"):
+            logger.info("✓ Biometric migration already completed — skipping.")
+        else:
+            encryptor = BiometricEncryptor()
 
-        # 2. Migrate Guests
-        guests_ref = db.collection("guests").stream()
-        migrated_guests = 0
-        for doc in guests_ref:
-            data = doc.to_dict()
-            if "face_descriptor" in data and "face_descriptor_encrypted" not in data:
-                desc_str = data["face_descriptor"]
-                if desc_str and isinstance(desc_str, str):
-                    try:
-                        desc = [float(x) for x in desc_str.split(",") if x.strip()]
-                        if len(desc) in (128, 512):
-                            embedding_arr = np.array(desc, dtype=np.float32)
-                            serialized = BiometricEncryptor.serialize_embedding(embedding_arr)
-                            encrypted_payload = encryptor.encrypt(serialized)
-                            db.collection("guests").document(doc.id).update({
-                                "face_descriptor_encrypted": encrypted_payload,
-                                "face_descriptor": firestore.DELETE_FIELD,
-                            })
-                            migrated_guests += 1
-                    except Exception:
-                        pass
-                elif isinstance(desc_str, list) and len(desc_str) in (128, 512):
-                    embedding_arr = np.array(desc_str, dtype=np.float32)
-                    serialized = BiometricEncryptor.serialize_embedding(embedding_arr)
-                    encrypted_payload = encryptor.encrypt(serialized)
-                    db.collection("guests").document(doc.id).update({
-                        "face_descriptor_encrypted": encrypted_payload,
-                        "face_descriptor": firestore.DELETE_FIELD,
-                    })
-                    migrated_guests += 1
-        if migrated_guests > 0:
-            logger.info(f"✓ Migrated {migrated_guests} guest face descriptors to encrypted format.")
+            # 1. Migrate Users
+            users_ref = db.collection("users").stream()
+            migrated_users = 0
+            for doc in users_ref:
+                data = doc.to_dict()
+                if "face_descriptor" in data and "face_descriptor_encrypted" not in data:
+                    desc = data["face_descriptor"]
+                    if desc and isinstance(desc, list) and len(desc) in (128, 512):
+                        embedding_arr = np.array(desc, dtype=np.float32)
+                        serialized = BiometricEncryptor.serialize_embedding(embedding_arr)
+                        encrypted_payload = encryptor.encrypt(serialized)
+                        db.collection("users").document(doc.id).update({
+                            "face_descriptor_encrypted": encrypted_payload,
+                            "face_descriptor": firestore.DELETE_FIELD,
+                        })
+                        migrated_users += 1
+            if migrated_users > 0:
+                logger.info(f"✓ Migrated {migrated_users} user face descriptors to encrypted format.")
+
+            # 2. Migrate Guests
+            guests_ref = db.collection("guests").stream()
+            migrated_guests = 0
+            for doc in guests_ref:
+                data = doc.to_dict()
+                if "face_descriptor" in data and "face_descriptor_encrypted" not in data:
+                    desc_str = data["face_descriptor"]
+                    if desc_str and isinstance(desc_str, str):
+                        try:
+                            desc = [float(x) for x in desc_str.split(",") if x.strip()]
+                            if len(desc) in (128, 512):
+                                embedding_arr = np.array(desc, dtype=np.float32)
+                                serialized = BiometricEncryptor.serialize_embedding(embedding_arr)
+                                encrypted_payload = encryptor.encrypt(serialized)
+                                db.collection("guests").document(doc.id).update({
+                                    "face_descriptor_encrypted": encrypted_payload,
+                                    "face_descriptor": firestore.DELETE_FIELD,
+                                })
+                                migrated_guests += 1
+                        except Exception:
+                            pass
+                    elif isinstance(desc_str, list) and len(desc_str) in (128, 512):
+                        embedding_arr = np.array(desc_str, dtype=np.float32)
+                        serialized = BiometricEncryptor.serialize_embedding(embedding_arr)
+                        encrypted_payload = encryptor.encrypt(serialized)
+                        db.collection("guests").document(doc.id).update({
+                            "face_descriptor_encrypted": encrypted_payload,
+                            "face_descriptor": firestore.DELETE_FIELD,
+                        })
+                        migrated_guests += 1
+            if migrated_guests > 0:
+                logger.info(f"✓ Migrated {migrated_guests} guest face descriptors to encrypted format.")
+
+            # Mark migration as complete so it never runs again
+            migration_flag_ref.set({"complete": True, "migrated_at": firestore.SERVER_TIMESTAMP})
+            logger.info("✓ Biometric migration flag set — future startups will skip this step.")
     except Exception as migration_err:
         logger.warning(f"Skipping database biometric migration: {migration_err}")
 
@@ -311,8 +350,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "ngrok-skip-browser-warning", "X-Pico-Key"],
 )
 
 # Mount routers

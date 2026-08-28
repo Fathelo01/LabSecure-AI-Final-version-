@@ -15,7 +15,7 @@ services:
       - PICO_API_KEY=${PICO_API_KEY}
       - AXIS_CAM_URL=${AXIS_CAM_URL:-}
       - ADMIN_DEFAULT_USER=${ADMIN_DEFAULT_USER:-admin}
-      - ADMIN_DEFAULT_PASS=${ADMIN_DEFAULT_PASS:-admin123}
+      - ADMIN_DEFAULT_PASS=${ADMIN_DEFAULT_PASS:?ADMIN_DEFAULT_PASS must be set — do not use defaults in production}
     volumes:
       # Mount Firebase service account key (if using Firestore)
       - ./firebase-service-account.json:/app/firebase-service-account.json:ro

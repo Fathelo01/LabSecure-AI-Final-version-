@@ -1,9 +1,21 @@
 """
 LabSecure AI v2 — WebSocket Live Feed
 Streams annotated JPEG frames to the frontend dashboard.
+
+Authentication: the client must send a JSON auth message within 5 seconds of
+connecting. This avoids placing the JWT in the URL query string (which is logged
+by proxies and web servers).
+
+Expected auth message format:
+    {"type": "auth", "token": "<jwt>"}
+
+Server responds with:
+    {"type": "auth_ok"}   — on success, then starts streaming frames
+    {"type": "auth_fail"} — on failure, then closes the connection
 """
 
 import asyncio
+import json
 import logging
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -14,6 +26,9 @@ logger = logging.getLogger(__name__)
 
 # Reference set by main.py at startup
 _pipeline = None
+
+# Auth timeout: client must send the auth message within this many seconds
+_AUTH_TIMEOUT_SECONDS = 5.0
 
 
 def set_pipeline(pipeline):
@@ -34,7 +49,6 @@ class ConnectionManager:
         self.active_connections: dict[str, list[WebSocket]] = {}
 
     async def connect(self, websocket: WebSocket, camera_id: str):
-        await websocket.accept()
         if camera_id not in self.active_connections:
             self.active_connections[camera_id] = []
         self.active_connections[camera_id].append(websocket)
@@ -54,25 +68,45 @@ async def feed_websocket(websocket: WebSocket, camera_id: str):
     """
     WebSocket endpoint for live camera feed.
     Streams annotated JPEG frames as binary messages.
-    Uses the snapshot cache (never consumed) for reliable frame access.
+
+    Authentication uses a post-connect JSON message instead of a URL query
+    parameter so the JWT never appears in server or proxy access logs.
     """
-    # Enforce WebSocket authentication
-    token = websocket.query_params.get("token")
-    if not token:
-        logger.warning(f"WebSocket rejected for camera {camera_id}: Missing authentication token.")
-        await websocket.close(code=4001, reason="Unauthorized: Missing token")
+    await websocket.accept()
+
+    # ── Post-connect auth handshake ────────────────────────
+    try:
+        raw = await asyncio.wait_for(websocket.receive_text(), timeout=_AUTH_TIMEOUT_SECONDS)
+        msg = json.loads(raw)
+    except asyncio.TimeoutError:
+        logger.warning(f"[{camera_id}] WS auth timeout — no auth message within {_AUTH_TIMEOUT_SECONDS}s")
+        await websocket.send_text(json.dumps({"type": "auth_fail", "reason": "Auth timeout"}))
+        await websocket.close(code=4001)
+        return
+    except Exception as parse_err:
+        logger.warning(f"[{camera_id}] WS auth parse error: {parse_err}")
+        await websocket.send_text(json.dumps({"type": "auth_fail", "reason": "Invalid auth message"}))
+        await websocket.close(code=4001)
+        return
+
+    if msg.get("type") != "auth" or not msg.get("token"):
+        await websocket.send_text(json.dumps({"type": "auth_fail", "reason": "Expected {type:'auth', token:'...'}"})) 
+        await websocket.close(code=4001)
         return
 
     try:
         import jwt
         from backend.api.auth import JWT_SECRET, JWT_ALGORITHM
-        jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        jwt.decode(msg["token"], JWT_SECRET, algorithms=[JWT_ALGORITHM])
     except Exception as auth_err:
-        logger.warning(f"WebSocket auth failed for camera {camera_id}: {auth_err}")
-        await websocket.close(code=4001, reason="Unauthorized: Invalid token")
+        logger.warning(f"[{camera_id}] WS auth failed: {auth_err}")
+        await websocket.send_text(json.dumps({"type": "auth_fail", "reason": "Invalid token"}))
+        await websocket.close(code=4001)
         return
 
-    # Resolve Firestore camera ID to pipeline camera ID
+    await websocket.send_text(json.dumps({"type": "auth_ok"}))
+
+    # ── Resolve camera and register connection ─────────────
     pipeline_camera_id = _resolve_camera_id(camera_id)
     if pipeline_camera_id != camera_id:
         logger.info(f"Camera ID mapped: {camera_id} -> {pipeline_camera_id}")

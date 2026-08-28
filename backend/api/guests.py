@@ -82,7 +82,21 @@ async def enroll_guest_face(guest_id: str, photo: UploadFile = File(...), curren
         raise HTTPException(status_code=404, detail="Guest not found")
 
     # Decode image (fast — no inference yet)
+    # Validate file size (max 10 MB) and MIME type before running inference
+    MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
+    ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp"}
+    if photo.size is not None and photo.size > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Photo exceeds the 10 MB size limit.")
+    content_type = (photo.content_type or "").split(";")[0].strip().lower()
+    if content_type and content_type not in ALLOWED_CONTENT_TYPES:
+        raise HTTPException(
+            status_code=415,
+            detail=f"Unsupported file type '{content_type}'. Accepted: JPEG, PNG, WebP."
+        )
+
     image_bytes = await photo.read()
+    if len(image_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Photo exceeds the 10 MB size limit.")
     nparr = np.frombuffer(image_bytes, np.uint8)
     frame = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
     if frame is None:
@@ -141,13 +155,6 @@ async def enroll_guest_face(guest_id: str, photo: UploadFile = File(...), curren
             detail=f"Biometric encryption unavailable: {key_err}",
         )
     log.info(f"Saved {len(desc_list)}-dim face descriptor for guest {guest_id}")
-
-    # Hot-reload pipeline database (so guest is recognized immediately)
-    try:
-        from backend.services.face_db_manager import reload_pipeline_database
-        reload_pipeline_database(pipeline)
-    except Exception as reload_err:
-        log.warning(f"Pipeline hot-reload after guest enrollment failed: {reload_err}")
 
     # Hot-reload pipeline database (so guest is recognized immediately)
     try:

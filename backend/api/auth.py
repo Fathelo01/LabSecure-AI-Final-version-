@@ -15,6 +15,10 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel
 
 # Rate limiter for login attempts: max 5 failed attempts per 60s per IP
+# ⚠️  LIMITATION: This in-memory store is local to each process. It is NOT
+# shared across uvicorn workers (--workers N) or container replicas. In a
+# multi-worker/multi-replica deployment, consider replacing this with a
+# Redis-backed limiter (e.g., slowapi + redis) for true cross-process limiting.
 _failed_attempts: dict[str, list[float]] = defaultdict(list)
 _RATE_LIMIT_WINDOW = 60.0  # seconds
 _MAX_FAILED_ATTEMPTS = 5
