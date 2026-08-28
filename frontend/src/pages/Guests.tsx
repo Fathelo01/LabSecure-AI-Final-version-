@@ -208,7 +208,7 @@ export default function GuestsPage() {
                                     setEnrollGuestId(null);
                                     load();
                                 }}
-                                onSkip={() => setEnrollGuestId(null)}
+                                onCancel={() => setEnrollGuestId(null)}
                             />
                         </div>
                     </div>

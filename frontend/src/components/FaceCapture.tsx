@@ -11,7 +11,7 @@ import { camerasApi, createFeedSocket } from '../api/client';
 
 interface FaceCaptureProps {
     onCapture: (photo: Blob, descriptor: Float32Array) => void;
-    onSkip: () => void;
+    onCancel: () => void;
     multiAngle?: boolean;
 }
 
@@ -31,7 +31,7 @@ const ANGLES: Omit<AngleCapture, 'captured' | 'photo'>[] = [
     { label: 'Down',   instruction: 'Lower your chin a little', emoji: '👇' },
 ];
 
-export default function FaceCapture({ onCapture, onSkip, multiAngle = true }: FaceCaptureProps) {
+export default function FaceCapture({ onCapture, onCancel, multiAngle = true }: FaceCaptureProps) {
     const videoRef  = useRef<HTMLVideoElement | null>(null);
     const imgRef    = useRef<HTMLImageElement | null>(null);
     const streamRef = useRef<MediaStream | null>(null);
@@ -82,7 +82,17 @@ export default function FaceCapture({ onCapture, onSkip, multiAngle = true }: Fa
                 });
                 if (cancelled) { stream.getTracks().forEach(t => t.stop()); return; }
                 streamRef.current = stream;
-                if (videoRef.current) videoRef.current.srcObject = stream;
+                if (videoRef.current) {
+                    videoRef.current.srcObject = stream;
+                    // Safari and some Chrome versions will not start a stream
+                    // from the autoPlay attribute alone once srcObject is set
+                    // after mount, so start it explicitly.
+                    try {
+                        await videoRef.current.play();
+                    } catch (playErr) {
+                        console.warn('Video play() was blocked:', playErr);
+                    }
+                }
                 setCameraReady(true);
                 setLocalUnavailable(false);
             } catch (err: any) {
@@ -232,7 +242,7 @@ export default function FaceCapture({ onCapture, onSkip, multiAngle = true }: Fa
                 <button className="btn btn-secondary" onClick={() => setError(null)} style={{ marginRight: 8 }}>
                     <ArrowCounterClockwise size={16} weight="bold" /> Retry
                 </button>
-                <button className="btn btn-secondary" onClick={onSkip}>Skip</button>
+                <button className="btn btn-secondary" onClick={onCancel}>Cancel</button>
             </div>
         );
     }
@@ -323,6 +333,7 @@ export default function FaceCapture({ onCapture, onSkip, multiAngle = true }: Fa
                 {/* Local webcam video */}
                 <video
                     ref={videoRef}
+                    autoPlay
                     playsInline
                     muted
                     style={{
@@ -434,7 +445,7 @@ export default function FaceCapture({ onCapture, onSkip, multiAngle = true }: Fa
 
             {/* Action buttons */}
             <div className="face-capture-actions">
-                <button className="btn btn-secondary" onClick={onSkip}>Skip</button>
+                <button className="btn btn-secondary" onClick={onCancel}>Cancel</button>
 
                 {multiAngle ? (
                     allCaptured ? (

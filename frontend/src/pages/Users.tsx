@@ -94,7 +94,7 @@ export default function UsersPage() {
         load();
     };
 
-    const handleFaceSkip = () => {
+    const handleFaceCancel = () => {
         setShowModal(false);
         load();
     };
@@ -297,7 +297,7 @@ export default function UsersPage() {
                                         <div style={{ color: 'var(--text-secondary)' }}>Enrolling face...</div>
                                     </div>
                                 ) : (
-                                    <FaceCapture onCapture={handleFaceCapture} onSkip={handleFaceSkip} multiAngle />
+                                    <FaceCapture onCapture={handleFaceCapture} onCancel={handleFaceCancel} multiAngle />
                                 )}
                             </div>
                         )}
@@ -329,7 +329,7 @@ export default function UsersPage() {
                                     setEnrollUserId(null);
                                     load();
                                 }}
-                                onSkip={() => setEnrollUserId(null)}
+                                onCancel={() => setEnrollUserId(null)}
                             />
                         </div>
                     </div>

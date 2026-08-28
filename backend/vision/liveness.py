@@ -14,8 +14,25 @@ logger = logging.getLogger(__name__)
 
 class LivenessDetector:
     """
-    Multi-signal liveness detector using texture, edge, and color analysis.
-    Detects printed photos, digital screen presentations, and flat surfaces.
+    Multi-signal passive liveness detector using texture, edge, and colour
+    analysis. Raises the cost of presenting a printed photo, a flat surface, or
+    an obvious screen replay.
+
+    ── Known limits — read before relying on this ──────────────────────────
+    This is a heuristic appearance-based check, not a certified presentation
+    attack detection (PAD) system. It has NOT been tested against ISO/IEC
+    30107-3 and should be expected to fail against:
+
+      • a high-quality photo on a modern high-DPI phone or tablet screen
+      • a printed photo on matte paper under diffuse lighting
+      • video replay, paper masks, and any 3D artefact
+
+    Passive single-frame texture analysis cannot reliably separate these from
+    a live face. Treat this as one signal among several, not as the security
+    boundary. For deployments where spoofing is part of the threat model, add
+    a hardware factor — an IR or depth camera, or a second credential such as
+    a badge or PIN — and do not describe the system as anti-spoofing without
+    independent PAD testing.
     """
 
     def __init__(

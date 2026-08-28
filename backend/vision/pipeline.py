@@ -277,6 +277,24 @@ class VisionPipeline:
         self.face_database = filtered
         self.user_info = user_info
 
+        # Identities were decided against the previous gallery. Someone standing
+        # in front of a camera while they are enrolled is already tracked and
+        # already labelled "unknown"; without this they stay unknown until they
+        # leave the frame long enough for the track to be dropped.
+        # update_database can be called before the pipeline has started, so the
+        # tracker map may not exist yet.
+        trackers = getattr(self, "_trackers", {}) or {}
+        for cam_id, tracker in list(trackers.items()):
+            try:
+                tracker.clear_identities()
+            except Exception as e:
+                logger.warning(f"[{cam_id}] Could not clear tracked identities: {e}")
+
+        logger.info(
+            f"Face database updated: {len(filtered)} identities; "
+            f"re-identifying {len(trackers)} active camera track set(s)."
+        )
+
 
     # ── Display Thread ────────────────────────────────────────
 
@@ -431,8 +449,13 @@ class VisionPipeline:
                     else:
                         is_live, liveness_score = True, 1.0  # Fallback
 
-                    # Run recognition for new faces or periodically
-                    if is_new or (identity is None and detection_count % self._recognition_interval == 0):
+                    # Re-run recognition for new faces, and keep retrying for any
+                    # face that is not yet resolved to a user. Treating an
+                    # "unknown" result as final meant a face labelled unknown once
+                    # was never re-checked, so a newly enrolled person standing in
+                    # frame was never recognised.
+                    unresolved = identity is None or identity.get("user_id") is None
+                    if is_new or (unresolved and detection_count % self._recognition_interval == 0):
                         embedding = face_data.get("embedding")
                         user_id = None
                         confidence = 0.0

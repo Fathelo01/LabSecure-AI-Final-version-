@@ -5,12 +5,16 @@ Uses the simulation clock for all time comparisons.
 """
 
 import logging
-from datetime import datetime
 from typing import Optional
 
-from backend.db.repositories import ScheduleRepository, UserRepository
+from backend.db.repositories import ScheduleRepository
 from backend.db.schemas import ScheduleModel
 from backend.utils.sim_clock import sim_clock
+from backend.utils.time_windows import (
+    is_within_window,
+    is_within_grace,
+    effective_day_for_window,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,17 +51,23 @@ def get_active_schedule(room_id: str) -> Optional[ScheduleModel]:
     """
     now = sim_clock.now()
     today = sim_clock.today_day_name()
-    current_time_str = now.strftime("%H:%M")
 
     schedules = ScheduleRepository.get_all(active_only=True)
 
     for schedule in schedules:
         if schedule.room_id != room_id:
             continue
-        if today not in [d.lower() for d in schedule.days]:
+
+        # A window that crosses midnight is still the previous day's entry
+        # during the small hours, so resolve which day to test against.
+        probe_day = effective_day_for_window(
+            *get_schedule_window_for_day(schedule, today), now
+        )
+        if probe_day not in [d.lower() for d in schedule.days]:
             continue
-        start_time, end_time = get_schedule_window_for_day(schedule, today)
-        if start_time <= current_time_str <= end_time:
+
+        start_time, end_time = get_schedule_window_for_day(schedule, probe_day)
+        if is_within_window(start_time, end_time, now):
             return schedule
 
     return None
@@ -70,25 +80,24 @@ def get_schedule_in_grace_period(room_id: str, grace_minutes: int = 30) -> Optio
     """
     now = sim_clock.now()
     today = sim_clock.today_day_name()
-    current_time_str = now.strftime("%H:%M")
 
     schedules = ScheduleRepository.get_all(active_only=True)
 
     for schedule in schedules:
         if schedule.room_id != room_id:
             continue
-        if today not in [d.lower() for d in schedule.days]:
+
+        start_time, end_time = get_schedule_window_for_day(schedule, today)
+        probe_day = effective_day_for_window(start_time, end_time, now)
+        if probe_day not in [d.lower() for d in schedule.days]:
             continue
 
-        _start_time, end_time = get_schedule_window_for_day(schedule, today)
+        start_time, end_time = get_schedule_window_for_day(schedule, probe_day)
 
-        # Check if we're past end_time but within grace period
-        end_h, end_m = map(int, end_time.split(":"))
-        grace_h = end_h + (end_m + grace_minutes) // 60
-        grace_m = (end_m + grace_minutes) % 60
-        grace_time_str = f"{grace_h:02d}:{grace_m:02d}"
-
-        if end_time < current_time_str <= grace_time_str:
+        # Minute arithmetic that wraps at midnight. The previous version built
+        # a string like "24:15" for a class ending at 23:45, which is not a
+        # valid time and compared incorrectly.
+        if is_within_grace(end_time, grace_minutes, now):
             return schedule
 
     return None
@@ -129,8 +138,10 @@ def is_user_authorized_to_unlock(user_id: str, user_role: str, schedule: Schedul
             # Empty schedule_ids = applies to all schedules
             if not perm.schedule_ids or (schedule.id and schedule.id in perm.schedule_ids):
                 return True
-    except Exception:
-        pass  # Don't block unlock if permissions query fails
+    except Exception as e:
+        # A permissions lookup failure must not silently widen access; fall
+        # through to the role check below rather than granting here.
+        logger.warning(f"Permission lookup failed during unlock check: {e}")
 
     # Rule 4 — fall back to role-based
     if user_role in [r.lower() for r in schedule.roles]:
@@ -160,3 +171,38 @@ def get_attendance_status(user_id: Optional[str], user_role: Optional[str], sche
         return "present"
 
     return "not_enrolled"
+
+
+def get_next_schedule_today(room_id: str) -> Optional[tuple[ScheduleModel, str]]:
+    """
+    The next schedule for this room later today, as (schedule, start_time).
+
+    "No active schedule" on its own is a confusing thing to show at 10:38 when
+    a class runs at 16:00 — it reads as if the schedule is missing rather than
+    simply not started. Returns None when nothing further is scheduled today.
+    """
+    from backend.utils.time_windows import parse_hhmm
+
+    now = sim_clock.now()
+    today = sim_clock.today_day_name()
+    now_minutes = now.hour * 60 + now.minute
+
+    upcoming: list[tuple[int, ScheduleModel, str]] = []
+    for schedule in ScheduleRepository.get_all(active_only=True):
+        if schedule.room_id != room_id:
+            continue
+        if today not in [d.lower() for d in schedule.days]:
+            continue
+
+        start_time, _end = get_schedule_window_for_day(schedule, today)
+        start_minutes = parse_hhmm(start_time)
+        if start_minutes is None or start_minutes <= now_minutes:
+            continue
+        upcoming.append((start_minutes, schedule, start_time))
+
+    if not upcoming:
+        return None
+
+    upcoming.sort(key=lambda item: item[0])
+    _minutes, schedule, start_time = upcoming[0]
+    return schedule, start_time

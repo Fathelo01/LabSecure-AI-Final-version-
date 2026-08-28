@@ -31,9 +31,18 @@ def activate_emergency(action: EmergencyAction, current_admin: AdminModel = Depe
     actor = action.activated_by or current_admin.username
     SystemStateRepository.set_emergency(activated=True, activated_by=actor)
 
+    # Setting the flag blocks new unlocks, but doors already standing open must
+    # be closed too — that is the whole point of a lockdown.
+    from backend.api.door_controller import lock_all_doors
+    locked_rooms = lock_all_doors(reason="emergency_lockdown")
+
     EventRepository.create(EventCreate(
         type=EventType.EMERGENCY_LOCK,
-        details={"activated_by": actor, "admin_user": current_admin.username},
+        details={
+            "activated_by": actor,
+            "admin_user": current_admin.username,
+            "doors_force_locked": len(locked_rooms),
+        },
         severity=EventSeverity.CRITICAL,
     ))
 
@@ -41,6 +50,7 @@ def activate_emergency(action: EmergencyAction, current_admin: AdminModel = Depe
         "status": "emergency_activated",
         "message": "Lab is now in EMERGENCY LOCKDOWN. All access revoked.",
         "activated_by": actor,
+        "doors_locked": locked_rooms,
     }
 
 

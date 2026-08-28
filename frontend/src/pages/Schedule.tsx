@@ -15,6 +15,42 @@ const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'
 const DAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const HOURS = Array.from({ length: 24 }, (_, i) => `${i.toString().padStart(2, '0')}:00`);
 
+/** "HH:MM" -> minutes since midnight. Returns null if unparseable. */
+function toMinutes(value?: string): number | null {
+    if (!value) return null;
+    const [h, m] = value.split(':').map(Number);
+    if (Number.isNaN(h) || Number.isNaN(m)) return null;
+    return h * 60 + m;
+}
+
+/**
+ * Does a schedule window overlap a grid cell?
+ *
+ * The grid renders one row per two hours, and the old check asked whether the
+ * row's hour fell inside the window. A 09:00–10:00 class sits between the 08:00
+ * and 10:00 rows and so appeared nowhere at all. This asks the right question —
+ * do the two ranges overlap — and handles a window that crosses midnight.
+ */
+function windowOverlapsCell(
+    start: string, end: string, cellStartMin: number, cellEndMin: number,
+): boolean {
+    const s = toMinutes(start);
+    const e = toMinutes(end);
+    if (s === null || e === null) return false;
+
+    if (e > s) return cellStartMin < e && cellEndMin > s;
+    if (e === s) return false;
+    // Crosses midnight: [s, 24:00) plus [00:00, e)
+    return (cellEndMin > s) || (cellStartMin < e);
+}
+
+/** True if this cell is the first one the window touches (where the label goes). */
+function isWindowLabelCell(start: string, cellStartMin: number, cellSpanMin: number): boolean {
+    const s = toMinutes(start);
+    if (s === null) return false;
+    return s >= cellStartMin && s < cellStartMin + cellSpanMin;
+}
+
 const dayColors: Record<string, string> = {
     student: 'rgba(16, 185, 129, 0.2)', teacher: 'rgba(59, 130, 246, 0.2)',
     employee: 'rgba(139, 92, 246, 0.2)', security: 'rgba(239, 68, 68, 0.2)',
@@ -912,8 +948,11 @@ export default function SchedulePage({ role = 'admin' }: { role?: 'admin' | 'tea
                 toast.error(msg);
                 return;
             }
-            if (w.start_time >= w.end_time) {
-                const msg = `${dayLabel}: start time must be before end time`;
+            // An end at or before the start is read as crossing midnight
+            // (e.g. a 18:00–06:00 night shift), which the access engine
+            // supports. Only an exactly-equal window is meaningless.
+            if (w.start_time === w.end_time) {
+                const msg = `${dayLabel}: start and end time cannot be the same`;
                 setFormError(msg);
                 toast.error(msg);
                 return;
@@ -1238,12 +1277,26 @@ export default function SchedulePage({ role = 'admin' }: { role?: 'admin' | 'tea
                                         borderTop: '1px solid var(--border-subtle)',
                                     }}>
                                         <div style={{
-                                            fontSize: 12, fontWeight: 600, textTransform: 'uppercase',
-                                            letterSpacing: '0.05em', color: 'var(--text-tertiary)',
-                                            marginBottom: 12,
+                                            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                                            marginBottom: 12, gap: 8,
                                         }}>
-                                            <Clock size={12} style={{ marginRight: 4, verticalAlign: '-1px' }} />
-                                            Weekly Overview — {schedule.name}
+                                            <div style={{
+                                                fontSize: 12, fontWeight: 600, textTransform: 'uppercase',
+                                                letterSpacing: '0.05em', color: 'var(--text-tertiary)',
+                                            }}>
+                                                <Clock size={12} style={{ marginRight: 4, verticalAlign: '-1px' }} />
+                                                Weekly Overview — {schedule.name}
+                                            </div>
+                                            {/* Closing this was previously only possible from the kebab menu. */}
+                                            <button
+                                                className="btn btn-ghost btn-sm"
+                                                onClick={() => setExpandedScheduleId(null)}
+                                                title="Hide weekly overview"
+                                                aria-label="Hide weekly overview"
+                                                style={{ flexShrink: 0 }}
+                                            >
+                                                <X size={14} weight="bold" />
+                                            </button>
                                         </div>
                                         <div className="schedule-scroll schedule-weekly-scroll">
                                             <div className="schedule-grid schedule-weekly-grid">
@@ -1256,10 +1309,14 @@ export default function SchedulePage({ role = 'admin' }: { role?: 'admin' | 'tea
                                                             <div className="schedule-cell time-label">{hour}</div>
                                                             {DAYS.map((day, di) => {
                                                                 const w = getDayWindow(schedule, day);
-                                                                const start = parseInt(w.start_time, 10);
-                                                                const end = parseInt(w.end_time, 10);
-                                                                const isActive = h >= start && h < end;
-                                                                const dayActive = schedule.days.includes(day) && isActive && schedule.active;
+                                                                const cellStart = h * 60;
+                                                                const cellEnd = cellStart + 120;  // rows span two hours
+                                                                const overlaps = windowOverlapsCell(
+                                                                    w.start_time, w.end_time, cellStart, cellEnd,
+                                                                );
+                                                                const dayActive = schedule.days.includes(day) && overlaps && schedule.active;
+                                                                const showLabel = dayActive
+                                                                    && isWindowLabelCell(w.start_time, cellStart, 120);
                                                                 return (
                                                                     <div
                                                                         key={`${hour}-${di}`}
@@ -1269,7 +1326,7 @@ export default function SchedulePage({ role = 'admin' }: { role?: 'admin' | 'tea
                                                                             borderLeft: '3px solid var(--color-primary)',
                                                                         } : {}}
                                                                     >
-                                                                        {dayActive && h === start && (
+                                                                        {showLabel && (
                                                                             <div className="schedule-block" style={{ fontWeight: 600 }}>
                                                                                 {w.start_time}–{w.end_time}
                                                                             </div>

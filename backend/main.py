@@ -4,29 +4,31 @@ Initializes all subsystems and mounts API routers.
 """
 
 import logging
+import os
 from contextlib import asynccontextmanager
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.config import get_config
+from backend.core import metrics
+from backend.core.logging_setup import (
+    setup_logging,
+    add_rotating_file_handler,
+    request_id_middleware,
+)
 from backend import dependencies
 from backend.api import users, schedules, permissions, events, guests, emergency, cameras, ws_feed, rooms, auth
 from backend.api import door_controller as door_ctrl
 from backend.utils.sim_clock import router as sim_clock_router
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S",
-    handlers=[
-        logging.StreamHandler(),
-        logging.FileHandler("server_debug.log", mode="a"),
-    ]
-)
+# Configure structured logging. JSON in production so log aggregators can
+# parse it; pretty console output when APP_DEBUG is set.
+_debug_mode = os.environ.get("APP_DEBUG", "").lower() in ("1", "true", "yes")
+setup_logging(debug=_debug_mode)
+add_rotating_file_handler("server_debug.log")
 logger = logging.getLogger(__name__)
 
 
@@ -38,7 +40,6 @@ async def lifespan(app: FastAPI):
     logger.info("=" * 60)
 
     # ── Production Security Validation ────────────────────
-    import os
     _cfg_debug = app_config.get("debug", False)
     _jwt_secret = os.environ.get("LABSECURE_JWT_SECRET", "")
     _is_dev_secret = (not _jwt_secret) or _jwt_secret == "DEV_SECRET_KEY_CHANGE_ME_IN_PROD"
@@ -55,6 +56,30 @@ async def lifespan(app: FastAPI):
             "and saved to .master.key — THIS FILE MUST BE BACKED UP or all biometric data "
             "will be permanently unrecoverable if the container is recreated."
         )
+
+    # ── Master Key Integrity ───────────────────────────────
+    # The key resolution order ends in "generate a new one", which is correct on
+    # a first run and silently destructive on any later one. Check that the key
+    # actually in use can still read existing records.
+    try:
+        from backend.core.encryption import verify_key_matches_stored_data
+        key_state = verify_key_matches_stored_data()
+        if key_state["records_exist"] and not key_state["healthy"]:
+            logger.error(
+                "=" * 70 + "\n"
+                "  MASTER KEY MISMATCH\n"
+                f"  None of the {key_state['checked']} sampled biometric templates decrypt\n"
+                "  with the key currently in use. This almost always means\n"
+                "  LABSECURE_MASTER_KEY is unset and a NEW key was auto-generated,\n"
+                "  leaving the existing enrollments unreadable.\n\n"
+                "  Do NOT re-enroll users until you have checked for the original key.\n"
+                "  Set LABSECURE_MASTER_KEY to it and restart.\n"
+                + "=" * 70
+            )
+        elif key_state["records_exist"]:
+            logger.info(f"✓ Master key verified against {key_state['ok']} stored template(s)")
+    except Exception as e:
+        logger.warning(f"Could not verify master key integrity: {e}")
 
     # ── Seed Default Admin ─────────────────────────────────
     try:
@@ -80,14 +105,6 @@ async def lifespan(app: FastAPI):
             AdminRepository.create(AdminCreate(username=default_user, password=default_pass))
     except Exception as e:
         logger.warning(f"Failed to check/seed default admin: {e}")
-
-    # ── Initialize Firebase ────────────────────────────────
-    try:
-        from backend.db.firebase_client import init_firebase
-        init_firebase()
-        logger.info("✓ Firebase initialized")
-    except Exception as e:
-        logger.warning(f"✗ Firebase init failed (will retry on first use): {e}")
 
     # ── Start Event Batch Writer ───────────────────────────
     try:
@@ -129,7 +146,7 @@ async def lifespan(app: FastAPI):
         from backend.services.face_db_manager import load_face_database
 
         face_db, user_info_map = load_face_database()
-        logger.info(f"✓ Loaded {len(face_db)} face descriptor(s) from Firestore (Users & Guests)")
+        logger.info(f"✓ Loaded {len(face_db)} face descriptor(s) from the datastore (Users & Guests)")
 
         dependencies.vision_pipeline = VisionPipeline(
             face_database=face_db,
@@ -146,99 +163,39 @@ async def lifespan(app: FastAPI):
 
     # ── Start Door Auto-Lock Thread ────────────────────────
     try:
-        from backend.api.door_controller import start_autolock
+        from backend.api.door_controller import start_autolock, restore_door_states
+        # Restore any session that was genuinely in progress before restart.
+        # Only unlocks whose schedule is still active come back.
+        restored = restore_door_states()
+        if restored:
+            logger.info(f"✓ Restored {restored} in-progress door session(s)")
         start_autolock()
         logger.info("✓ Door auto-lock thread started")
     except Exception as e:
         logger.warning(f"✗ Door auto-lock thread failed: {e}")
 
-    # ── Database Biometric Encryption Migration ────────────
-    # Runs once: gated by a 'biometric_migration_v1_complete' flag in Firestore.
-    # After the first successful run the flag is set and this block is a no-op.
-    try:
-        from backend.db.firebase_client import get_firestore
-        from backend.core.encryption import BiometricEncryptor
-        import numpy as np
-        from google.cloud import firestore
-
-        db = get_firestore()
-
-        # Check migration flag — skip if already completed
-        migration_flag_ref = db.collection("_system").document("biometric_migration_v1")
-        flag_doc = migration_flag_ref.get()
-        if flag_doc.exists and flag_doc.to_dict().get("complete"):
-            logger.info("✓ Biometric migration already completed — skipping.")
-        else:
-            encryptor = BiometricEncryptor()
-
-            # 1. Migrate Users
-            users_ref = db.collection("users").stream()
-            migrated_users = 0
-            for doc in users_ref:
-                data = doc.to_dict()
-                if "face_descriptor" in data and "face_descriptor_encrypted" not in data:
-                    desc = data["face_descriptor"]
-                    if desc and isinstance(desc, list) and len(desc) in (128, 512):
-                        embedding_arr = np.array(desc, dtype=np.float32)
-                        serialized = BiometricEncryptor.serialize_embedding(embedding_arr)
-                        encrypted_payload = encryptor.encrypt(serialized)
-                        db.collection("users").document(doc.id).update({
-                            "face_descriptor_encrypted": encrypted_payload,
-                            "face_descriptor": firestore.DELETE_FIELD,
-                        })
-                        migrated_users += 1
-            if migrated_users > 0:
-                logger.info(f"✓ Migrated {migrated_users} user face descriptors to encrypted format.")
-
-            # 2. Migrate Guests
-            guests_ref = db.collection("guests").stream()
-            migrated_guests = 0
-            for doc in guests_ref:
-                data = doc.to_dict()
-                if "face_descriptor" in data and "face_descriptor_encrypted" not in data:
-                    desc_str = data["face_descriptor"]
-                    if desc_str and isinstance(desc_str, str):
-                        try:
-                            desc = [float(x) for x in desc_str.split(",") if x.strip()]
-                            if len(desc) in (128, 512):
-                                embedding_arr = np.array(desc, dtype=np.float32)
-                                serialized = BiometricEncryptor.serialize_embedding(embedding_arr)
-                                encrypted_payload = encryptor.encrypt(serialized)
-                                db.collection("guests").document(doc.id).update({
-                                    "face_descriptor_encrypted": encrypted_payload,
-                                    "face_descriptor": firestore.DELETE_FIELD,
-                                })
-                                migrated_guests += 1
-                        except Exception:
-                            pass
-                    elif isinstance(desc_str, list) and len(desc_str) in (128, 512):
-                        embedding_arr = np.array(desc_str, dtype=np.float32)
-                        serialized = BiometricEncryptor.serialize_embedding(embedding_arr)
-                        encrypted_payload = encryptor.encrypt(serialized)
-                        db.collection("guests").document(doc.id).update({
-                            "face_descriptor_encrypted": encrypted_payload,
-                            "face_descriptor": firestore.DELETE_FIELD,
-                        })
-                        migrated_guests += 1
-            if migrated_guests > 0:
-                logger.info(f"✓ Migrated {migrated_guests} guest face descriptors to encrypted format.")
-
-            # Mark migration as complete so it never runs again
-            migration_flag_ref.set({"complete": True, "migrated_at": firestore.SERVER_TIMESTAMP})
-            logger.info("✓ Biometric migration flag set — future startups will skip this step.")
-    except Exception as migration_err:
-        logger.warning(f"Skipping database biometric migration: {migration_err}")
-
     # ── Start Automated Data Retention Scheduler ─────────────
     try:
-        from backend.services.retention import purge_expired_guest_biometrics, purge_old_events
+        from backend.services.retention import (
+            purge_expired_guest_biometrics,
+            purge_old_events,
+            purge_inactive_user_biometrics,
+        )
         import asyncio
+
+        # Published retention windows. BIPA §15(a) requires these to be stated
+        # and actually enforced, so they are read from config rather than
+        # buried as literals.
+        _retention_cfg = get_config("retention") or {}
+        _event_days = _retention_cfg.get("event_log_days", 90)
+        _user_days = _retention_cfg.get("inactive_user_biometric_days", 365)
 
         async def retention_scheduler():
             while True:
                 try:
                     purge_expired_guest_biometrics()
-                    purge_old_events(retention_days=90)
+                    purge_old_events(retention_days=_event_days)
+                    purge_inactive_user_biometrics(inactivity_days=_user_days)
                 except Exception as scheduler_err:
                     logger.error(f"Error in data retention job: {scheduler_err}")
                 # Run once every 24 hours
@@ -281,6 +238,18 @@ async def lifespan(app: FastAPI):
     logger.info("Shutdown complete.")
 
 
+def _room_for_camera(camera_id: str) -> Optional[str]:
+    """Map a camera to the room it watches, or None if unassigned."""
+    try:
+        from backend.db.repositories import CameraRepository
+        for cam in CameraRepository.get_all():
+            if cam.id == camera_id:
+                return cam.room_id
+    except Exception as e:
+        logger.warning(f"Could not resolve room for camera {camera_id}: {e}")
+    return None
+
+
 def _handle_access_event(camera_id: str, user_id: Optional[str], identity: dict):
     """Callback from vision pipeline when a face is recognized, unknown, or spoofed."""
     from backend.db.schemas import EventCreate, EventType, EventSeverity
@@ -304,11 +273,19 @@ def _handle_access_event(camera_id: str, user_id: Optional[str], identity: dict)
         else:
             # Run access validation
             if dependencies.access_controller:
+                # Resolve which room this camera watches so schedules and
+                # permissions are evaluated for the right room rather than
+                # matching any schedule anywhere in the building.
+                room_id = _room_for_camera(camera_id)
+
                 decision = dependencies.access_controller.validate(
                     user_id=user_id,
                     role=identity.get("role"),
-                    is_live=identity.get("is_live", True),
-                    liveness_score=identity.get("liveness_score", 1.0),
+                    # Default to NOT live: a missing liveness result means the
+                    # check did not run, which is not evidence of a real face.
+                    is_live=identity.get("is_live", False),
+                    liveness_score=identity.get("liveness_score", 0.0),
+                    room_id=room_id,
                 )
 
                 EventRepository.create(EventCreate(
@@ -321,6 +298,9 @@ def _handle_access_event(camera_id: str, user_id: Optional[str], identity: dict)
                         "confidence": identity.get("confidence"),
                         "liveness": identity.get("liveness_score"),
                         "reason": decision.reason,
+                        "code": decision.code,
+                        "room_id": decision.room_id,
+                        "schedule_id": decision.schedule_id,
                     },
                     severity=EventSeverity.INFO if decision.granted else EventSeverity.WARNING,
                 ))
@@ -351,8 +331,17 @@ app.add_middleware(
     allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "ngrok-skip-browser-warning", "X-Pico-Key"],
+    allow_headers=[
+        "Authorization", "Content-Type", "ngrok-skip-browser-warning",
+        "X-Pico-Key", "X-Client-Type", "X-Refresh-Token", "X-Request-ID",
+    ],
+    expose_headers=["X-Request-ID"],
 )
+
+# Request tracing and metrics. Registered after CORS so preflight responses are
+# handled by CORSMiddleware first and are not counted as application traffic.
+app.middleware("http")(request_id_middleware)
+app.middleware("http")(metrics.metrics_middleware)
 
 # Mount routers
 app.include_router(users.router)
@@ -371,12 +360,38 @@ app.include_router(sim_clock_router)
 
 @app.get("/health")
 def health_check():
+    from backend.core.redis_client import is_using_fallback, redis_status
+
     return {
         "status": "healthy",
         "vision_pipeline": dependencies.vision_pipeline is not None,
         "camera_monitor": dependencies.camera_monitor is not None,
         "access_controller": dependencies.access_controller is not None,
+        # Surfaced because the in-memory fallback silently disables
+        # cross-worker rate limiting and MFA enrolment.
+        "redis": "fallback" if is_using_fallback() else "connected",
+        "session_store": redis_status(),
     }
+
+
+@app.get("/metrics", include_in_schema=False)
+def prometheus_metrics(request: Request):
+    """
+    Prometheus scrape endpoint.
+
+    Gated on METRICS_TOKEN when set. Metrics are operational only — no
+    per-person access data is exported here — but the endpoint still reveals
+    deployment shape, so it should not be world-readable in production.
+    """
+    expected = os.environ.get("METRICS_TOKEN")
+    if expected:
+        import hmac as _hmac
+        supplied = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+        if not supplied or not _hmac.compare_digest(supplied, expected):
+            raise HTTPException(status_code=401, detail="Invalid metrics token")
+
+    payload, content_type = metrics.render()
+    return Response(content=payload, media_type=content_type)
 
 
 @app.exception_handler(Exception)

@@ -226,7 +226,9 @@ export default function DoorSimulation() {
                                         display: 'flex', alignItems: 'center', gap: 6,
                                     }}>
                                         <WarningOctagon size={14} weight="duotone" />
-                                        No active schedule
+                                        {door.next_schedule
+                                            ? `No class running now — next: ${door.next_schedule.name} at ${door.next_schedule.start_time}`
+                                            : 'No schedule for this room today'}
                                     </div>
                                 )}
 

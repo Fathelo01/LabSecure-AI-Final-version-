@@ -259,6 +259,8 @@ export interface DoorStatus {
     schedule_end_time?: string;
     auto_lock_at?: string;
     active_schedule?: ActiveScheduleInfo;
+    // What is coming next today, when nothing is running right now.
+    next_schedule?: { id?: string; name: string; start_time: string } | null;
     // Enrolled students who entered
     attendance: AttendanceEntry[];
     attendance_count: number;

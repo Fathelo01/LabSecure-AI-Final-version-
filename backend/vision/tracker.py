@@ -76,6 +76,16 @@ class CentroidTracker:
         """Get the identity for a tracked face."""
         return self._identities.get(track_id)
 
+    def clear_identities(self):
+        """
+        Forget who every tracked face is, while keeping the tracks themselves.
+
+        Called when the enrolled-face gallery changes: a face previously judged
+        "unknown" may now match someone, and that conclusion has to be redone
+        rather than carried forward.
+        """
+        self._identities.clear()
+
     def update(self, centroids: list[tuple]) -> list[tuple[int, tuple, bool]]:
         """
         Update tracker with new frame centroids.
