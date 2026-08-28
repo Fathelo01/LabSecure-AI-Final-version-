@@ -4,10 +4,14 @@ CRUD endpoints for managing lab users and their face enrollments.
 """
 
 import logging
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, UploadFile, File, Depends
 
-from backend.db.schemas import UserModel, UserCreate, UserUpdate, UserRole, EventCreate, EventType, EventSeverity, AdminModel
+from backend.db.schemas import (
+    UserModel, UserCreate, UserUpdate, EventCreate, EventType,
+    EventSeverity, AdminModel, CURRENT_CONSENT_VERSION,
+)
 from backend.db.repositories import UserRepository, EventRepository
 from backend.api.auth import get_current_admin
 
@@ -204,7 +208,7 @@ async def enroll_face(user_id: str, photo: UploadFile = File(...), current_admin
 
     desc_list: list[float] = embedding.tolist()
 
-    # Save descriptor to Firestore (encrypted at rest)
+    # Save descriptor to the datastore (encrypted at rest)
     blob_path = f"face_photos/{user_id}/photo.jpg"
     try:
         UserRepository.update_face_data(user_id, desc_list, blob_path)
@@ -222,18 +226,16 @@ async def enroll_face(user_id: str, photo: UploadFile = File(...), current_admin
     except Exception as reload_err:
         log.warning(f"Pipeline hot-reload after enrollment failed: {reload_err}")
 
-    # Upload photo to Firebase Storage encrypted at rest (AES-256-GCM)
+    # Store the photo encrypted at rest (AES-256-GCM), bound to this user's
+    # record so it cannot be moved onto another identity.
     try:
-        from backend.db.firebase_client import get_storage_bucket
-        from backend.core.encryption import BiometricEncryptor
-        bucket = get_storage_bucket()
-        if bucket:
-            encryptor = BiometricEncryptor()
-            encrypted_photo_bytes = encryptor.encrypt(image_bytes)
-            blob = bucket.blob(blob_path)
-            blob.upload_from_string(encrypted_photo_bytes, content_type="application/octet-stream")
+        from backend.services.photo_storage import save_encrypted_photo
+        from backend.core.encryption import record_aad
+
+        save_encrypted_photo(blob_path, image_bytes, aad=record_aad("users", user_id, "photo"))
     except Exception as upload_err:
-        log.warning(f"Photo upload to Firebase Storage failed for {user_id}: {upload_err}")
+        log.error(f"Photo storage failed for {user_id}: {upload_err}")
+        raise HTTPException(status_code=500, detail="Could not store the enrollment photo.")
 
     EventRepository.create(EventCreate(
         type=EventType.FACE_ENROLLED,
@@ -259,30 +261,24 @@ async def enroll_face(user_id: str, photo: UploadFile = File(...), current_admin
 def get_user_photo(user_id: str, current_admin: AdminModel = Depends(get_current_admin)):
     """Fetch and decrypt the user's enrolled biometric photo (requires admin authentication)."""
     from fastapi.responses import Response
-    from backend.db.firebase_client import get_storage_bucket
-    from backend.core.encryption import BiometricEncryptor
+    from backend.services.photo_storage import load_encrypted_photo, PhotoStorageError
+    from backend.core.encryption import record_aad
 
     user = UserRepository.get_by_id(user_id)
     if not user or not user.face_encoding_ref:
         raise HTTPException(status_code=404, detail="Photo not found for this user")
 
-    bucket = get_storage_bucket()
-    if not bucket:
-        raise HTTPException(status_code=503, detail="Storage service unavailable")
-
-    blob = bucket.blob(user.face_encoding_ref)
-    if not blob.exists():
-        raise HTTPException(status_code=404, detail="Photo file not found in storage")
-
-    raw_bytes = blob.download_as_bytes()
     try:
-        encryptor = BiometricEncryptor()
-        decrypted_jpeg = encryptor.decrypt(raw_bytes)
-    except Exception:
-        # Fallback if legacy plaintext photo
-        decrypted_jpeg = raw_bytes
+        jpeg = load_encrypted_photo(
+            user.face_encoding_ref, aad=record_aad("users", user_id, "photo")
+        )
+    except PhotoStorageError as e:
+        if "not found" in str(e).lower():
+            raise HTTPException(status_code=404, detail="Photo file not found in storage")
+        log.error(f"Could not read photo for {user_id}: {e}")
+        raise HTTPException(status_code=500, detail="Could not read the stored photo.")
 
-    return Response(content=decrypted_jpeg, media_type="image/jpeg")
+    return Response(content=jpeg, media_type="image/jpeg")
 
 
 @router.post("/{user_id}/gdpr-erase")
@@ -302,16 +298,12 @@ def gdpr_erase_user(user_id: str, current_admin: AdminModel = Depends(get_curren
     # 1. Delete photo from storage if exists
     if user.face_encoding_ref:
         try:
-            from backend.db.firebase_client import get_storage_bucket
-            bucket = get_storage_bucket()
-            if bucket:
-                blob = bucket.blob(user.face_encoding_ref)
-                if blob.exists():
-                    blob.delete()
+            from backend.services.photo_storage import get_photo_storage
+            get_photo_storage().delete(user.face_encoding_ref)
         except Exception as st_err:
-            log.warning(f"Failed to delete storage blob during GDPR erase: {st_err}")
+            log.warning(f"Failed to delete photo during GDPR erase: {st_err}")
 
-    # 2. Hard delete user document from Firestore
+    # 2. Hard delete the user document
     UserRepository.delete(user_id)
 
     # 3. Hot reload vision pipeline to immediately remove from live gallery
@@ -340,3 +332,85 @@ def gdpr_erase_user(user_id: str, current_admin: AdminModel = Depends(get_curren
         "message": "Biometric templates, credentials, and records permanently shredded.",
     }
 
+
+
+@router.get("/{user_id}/data-export")
+def export_user_data(user_id: str, current_admin: AdminModel = Depends(get_current_admin)):
+    """
+    GDPR Article 15 subject access request — everything held about one person.
+
+    Returns the profile, consent record, permissions, schedules and access
+    history for a single user in a portable JSON structure (Article 20).
+
+    The face template is deliberately NOT included. It is biometric data whose
+    disclosure would create exactly the risk the encryption exists to prevent,
+    and Article 15(4) allows withholding where disclosure would adversely
+    affect others' rights. Its existence, enrolment date and consent state are
+    reported instead, which is what a subject access request actually needs.
+    """
+    from backend.db.repositories import PermissionRepository, ScheduleRepository
+
+    user = UserRepository.get_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    permissions = PermissionRepository.get_for_user(user_id)
+
+    schedules = []
+    for perm in permissions:
+        schedule = ScheduleRepository.get_by_id(perm.schedule_id) if perm.schedule_id else None
+        if schedule:
+            schedules.append(schedule.model_dump(mode="json"))
+
+    # A subject access request must return the full history, not one page.
+    events = EventRepository.query(user_id=user_id, limit=10_000)
+
+    EventRepository.create(EventCreate(
+        type=EventType.GDPR_EXPORT,
+        user_id=user_id,
+        details={
+            "name": user.name,
+            "exported_by": current_admin.username,
+            "compliance": "GDPR_Art15_Art20",
+        },
+        severity=EventSeverity.INFO,
+    ))
+
+    profile = user.model_dump(mode="json")
+    # Strip the ciphertext itself; describe it instead.
+    profile.pop("face_descriptor_encrypted", None)
+    profile.pop("face_descriptor", None)
+
+    return {
+        "export_generated_at": datetime.now(timezone.utc).isoformat(),
+        "subject": profile,
+        "biometric_data": {
+            "face_template_enrolled": bool(
+                getattr(user, "face_encoding_ref", None)
+            ),
+            "template_disclosed": False,
+            "disclosure_note": (
+                "The face template is withheld under GDPR Art. 15(4). "
+                "Request erasure via POST /api/users/{user_id}/gdpr-erase."
+            ),
+            "consent_given": getattr(user, "biometric_consent", False),
+            "consent_timestamp": (
+                user.consent_timestamp.isoformat() if user.consent_timestamp else None
+            ),
+            "consent_version": getattr(user, "consent_version", None),
+            "current_consent_version": CURRENT_CONSENT_VERSION,
+            "reconsent_required": (
+                getattr(user, "consent_version", None) != CURRENT_CONSENT_VERSION
+            ),
+        },
+        "permissions": [p.model_dump(mode="json") for p in permissions],
+        "schedules": schedules,
+        "access_history": [e.model_dump(mode="json") for e in events],
+        "retention_policy": {
+            "access_events_retained_days": 90,
+            "biometric_retention": (
+                "Face templates are retained while the account is active and "
+                "purged automatically after the inactivity window."
+            ),
+        },
+    }

@@ -149,7 +149,7 @@ async def enroll_guest_face(guest_id: str, photo: UploadFile = File(...), curren
 
     desc_list: list[float] = embedding.tolist()
 
-    # Save descriptor to Firestore (encrypted at rest)
+    # Save descriptor to the datastore (encrypted at rest)
     blob_path = f"face_photos/guests/{guest_id}/photo.jpg"
     try:
         GuestRepository.update_face_data(guest_id, desc_list, blob_path)
@@ -167,18 +167,16 @@ async def enroll_guest_face(guest_id: str, photo: UploadFile = File(...), curren
     except Exception as reload_err:
         log.warning(f"Pipeline hot-reload after guest enrollment failed: {reload_err}")
 
-    # Upload photo to Firebase Storage encrypted at rest (AES-256-GCM)
+    # Store the photo encrypted at rest (AES-256-GCM), bound to this guest's
+    # record so it cannot be moved onto another identity.
     try:
-        from backend.db.firebase_client import get_storage_bucket
-        from backend.core.encryption import BiometricEncryptor
-        bucket = get_storage_bucket()
-        if bucket:
-            encryptor = BiometricEncryptor()
-            encrypted_photo_bytes = encryptor.encrypt(image_bytes)
-            blob = bucket.blob(blob_path)
-            blob.upload_from_string(encrypted_photo_bytes, content_type="application/octet-stream")
+        from backend.services.photo_storage import save_encrypted_photo
+        from backend.core.encryption import record_aad
+
+        save_encrypted_photo(blob_path, image_bytes, aad=record_aad("guests", guest_id, "photo"))
     except Exception as upload_err:
-        log.warning(f"Photo upload to Firebase Storage failed for guest {guest_id}: {upload_err}")
+        log.error(f"Photo storage failed for guest {guest_id}: {upload_err}")
+        raise HTTPException(status_code=500, detail="Could not store the enrollment photo.")
 
     EventRepository.create(EventCreate(
         type=EventType.FACE_ENROLLED,
@@ -203,30 +201,24 @@ async def enroll_guest_face(guest_id: str, photo: UploadFile = File(...), curren
 def get_guest_photo(guest_id: str, current_admin: AdminModel = Depends(get_current_admin)):
     """Fetch and decrypt the guest's enrolled biometric photo (requires admin authentication)."""
     from fastapi.responses import Response
-    from backend.db.firebase_client import get_storage_bucket
-    from backend.core.encryption import BiometricEncryptor
+    from backend.services.photo_storage import load_encrypted_photo, PhotoStorageError
+    from backend.core.encryption import record_aad
 
     guest = GuestRepository.get_by_id(guest_id)
     if not guest or not guest.face_encoding_ref:
         raise HTTPException(status_code=404, detail="Photo not found for this guest")
 
-    bucket = get_storage_bucket()
-    if not bucket:
-        raise HTTPException(status_code=503, detail="Storage service unavailable")
-
-    blob = bucket.blob(guest.face_encoding_ref)
-    if not blob.exists():
-        raise HTTPException(status_code=404, detail="Photo file not found in storage")
-
-    raw_bytes = blob.download_as_bytes()
     try:
-        encryptor = BiometricEncryptor()
-        decrypted_jpeg = encryptor.decrypt(raw_bytes)
-    except Exception:
-        # Fallback if legacy plaintext photo
-        decrypted_jpeg = raw_bytes
+        jpeg = load_encrypted_photo(
+            guest.face_encoding_ref, aad=record_aad("guests", guest_id, "photo")
+        )
+    except PhotoStorageError as e:
+        if "not found" in str(e).lower():
+            raise HTTPException(status_code=404, detail="Photo file not found in storage")
+        log.error(f"Could not read photo for guest {guest_id}: {e}")
+        raise HTTPException(status_code=500, detail="Could not read the stored photo.")
 
-    return Response(content=decrypted_jpeg, media_type="image/jpeg")
+    return Response(content=jpeg, media_type="image/jpeg")
 
 
 @router.post("/{guest_id}/gdpr-erase")
@@ -246,16 +238,12 @@ def gdpr_erase_guest(guest_id: str, current_admin: AdminModel = Depends(get_curr
     # 1. Delete photo from storage if exists
     if guest.face_encoding_ref:
         try:
-            from backend.db.firebase_client import get_storage_bucket
-            bucket = get_storage_bucket()
-            if bucket:
-                blob = bucket.blob(guest.face_encoding_ref)
-                if blob.exists():
-                    blob.delete()
+            from backend.services.photo_storage import get_photo_storage
+            get_photo_storage().delete(guest.face_encoding_ref)
         except Exception as st_err:
-            log.warning(f"Failed to delete guest storage blob during GDPR erase: {st_err}")
+            log.warning(f"Failed to delete guest photo during GDPR erase: {st_err}")
 
-    # 2. Hard delete guest document from Firestore
+    # 2. Hard delete the guest document
     GuestRepository.delete(guest_id)
 
     # 3. Hot reload vision pipeline
