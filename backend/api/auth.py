@@ -11,7 +11,7 @@ from typing import Optional
 import time
 from collections import defaultdict
 from fastapi import APIRouter, HTTPException, Depends, Request
-from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel
 
 # Rate limiter for login attempts: max 5 failed attempts per 60s per IP

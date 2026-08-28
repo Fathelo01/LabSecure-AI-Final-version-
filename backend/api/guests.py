@@ -3,11 +3,15 @@ LabSecure AI v2 — Guest Access API
 Register, list, and revoke temporary guest access.
 """
 
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Depends
+import logging
+
+from fastapi import APIRouter, HTTPException, UploadFile, File, Depends
 
 from backend.db.schemas import GuestModel, GuestCreate, EventCreate, EventType, EventSeverity, AdminModel
 from backend.db.repositories import GuestRepository, EventRepository
 from backend.api.auth import get_current_admin
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/guests", tags=["Guests"])
 

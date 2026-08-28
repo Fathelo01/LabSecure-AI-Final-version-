@@ -3,12 +3,15 @@ LabSecure AI v2 — User Management API
 CRUD endpoints for managing lab users and their face enrollments.
 """
 
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Depends
-from typing import Optional
+import logging
+
+from fastapi import APIRouter, HTTPException, UploadFile, File, Depends
 
 from backend.db.schemas import UserModel, UserCreate, UserUpdate, UserRole, EventCreate, EventType, EventSeverity, AdminModel
 from backend.db.repositories import UserRepository, EventRepository
 from backend.api.auth import get_current_admin
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/users", tags=["Users"])
 

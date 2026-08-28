@@ -128,6 +128,9 @@ export default function FaceCapture({ onCapture, onSkip, multiAngle = true }: Fa
         
         ws.onopen = () => setCameraReady(true);
         ws.onmessage = (event) => {
+            // Skip JSON text messages from the auth handshake (auth_ok / auth_fail)
+            if (typeof event.data === 'string') return;
+
             const blob = new Blob([event.data], { type: 'image/jpeg' });
             const url = URL.createObjectURL(blob);
             setBackendFrameUrl(prev => {

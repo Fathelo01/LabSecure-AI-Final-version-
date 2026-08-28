@@ -15,7 +15,7 @@ import { ConfirmHost, confirmDialog } from './components/ui/ConfirmDialog';
 import { ToastHost } from './components/ui/Toast';
 import { clearSession, getStoredRole, isSessionValid } from './api/authSession';
 import type { SystemState } from './api/types';
-import { ThemeToggle, applyTheme } from './components/ThemeToggle';
+import { ThemeToggle } from './components/ThemeToggle';
 
 import {
     Dashboard, InsightsDashboard, UsersPage, SchedulePage, PermissionsPage,

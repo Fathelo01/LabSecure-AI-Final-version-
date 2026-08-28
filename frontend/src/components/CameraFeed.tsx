@@ -59,6 +59,9 @@ export default function CameraFeed({ camera, compact = false }: CameraFeedProps)
                 };
 
                 ws.onmessage = (event) => {
+                    // Skip JSON text messages from the auth handshake (auth_ok / auth_fail)
+                    if (typeof event.data === 'string') return;
+
                     let blob: Blob;
                     if (event.data instanceof ArrayBuffer) {
                         blob = new Blob([event.data], { type: 'image/jpeg' });
