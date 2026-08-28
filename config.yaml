@@ -4,7 +4,7 @@
 app:
   name: "LabSecure AI v2"
   version: "2.0.0"
-  debug: false  # Set APP_DEBUG=true env var when running locally if needed
+  debug: "${APP_DEBUG:-false}"   # APP_DEBUG=true relaxes the production startup checks
   host: "0.0.0.0"
   port: 8000
   cors_origins:
@@ -13,11 +13,19 @@ app:
     - "http://localhost:3000"
     - "http://127.0.0.1:3000"
 
-# Firebase Configuration
-firebase:
-  credentials_path: "firebase-service-account.json"
-  project_id: "face-recognition-27d15"
-  storage_bucket: "face-recognition-27d15.firebasestorage.app"
+# Deployment Identity
+# Each customer runs an isolated deployment with its own datastore and its own
+# master key. Nothing here is shared between deployments, and biometric data
+# never leaves the customer's premises.
+deployment:
+  site_name: "${LABSECURE_SITE_NAME:-Unnamed Site}"
+  deployment_id: "${LABSECURE_DEPLOYMENT_ID:-local-dev}"
+
+# Datastore — a self-contained local database on the appliance itself.
+# There is no cloud datastore: biometric data never leaves the premises.
+database:
+  sqlite_path: "${LABSECURE_DB_PATH:-backend/db/local_store.db}"
+  photo_dir: "${LABSECURE_PHOTO_DIR:-backend/db/photos}"
 
 # Camera Configuration
 # Local hardware webcam is enabled by default.
@@ -44,7 +52,9 @@ vision:
   det_size: 320                         # Fast 320x320 detection grid
   detection_threshold: 0.5
   recognition_threshold: 0.38           # SFace cosine similarity threshold
-  liveness_threshold: 0.4
+  liveness_threshold: 0.6               # Matches the code default. Lowering this
+                                        # weakens spoof rejection — see the limits
+                                        # documented in backend/vision/liveness.py
   target_fps: 25                        # Target stream frame rate
   recognition_interval_frames: 5        # Run recognition every 5 detection cycles
   stream_width: 640                     # Downscale output stream for low latency
@@ -74,9 +84,28 @@ anomaly:
   unknown_face_alert_threshold: 2   # Number of cameras before alert
   cooldown_seconds: 300             # Don't re-alert for same face within this window
 
+# Timezone
+# All schedules are authored in this zone's wall-clock time. The clock is made
+# timezone-aware from it, so guest expiry (stored in UTC) compares correctly —
+# previously naive local time was labelled UTC, granting hours of extra access.
+timezone: "America/Santo_Domingo"
+
+# Data Retention (published schedule — BIPA §15(a) / GDPR Art. 5(1)(e))
+# These windows are enforced by the daily retention job in backend/services/retention.py.
+# Whatever is set here must match the retention policy given to data subjects.
+retention:
+  event_log_days: 90                      # Audit/access events are deleted after this
+  inactive_user_biometric_days: 365       # Face templates of deactivated users are destroyed after this
+  # Guest templates are destroyed as soon as the pass expires (see guest_grace_period_minutes).
+
 # Access Control
 access_control:
   guest_grace_period_minutes: 5     # Extra minutes after guest expiry before hard deny
+  # Whether a failed liveness check blocks a physical door unlock.
+  # Default true: the door is a security control, so it fails closed.
+  # Set false only if the passive detector false-rejects on your cameras —
+  # doing so means a photo or screen replay can open the door.
+  enforce_liveness_on_unlock: true
 
 # Security Settings
 security:

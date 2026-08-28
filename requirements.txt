@@ -5,6 +5,7 @@
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
 python-multipart==0.0.20
+starlette==0.41.3
 
 # AI / Computer Vision (Commercial Apache 2.0 Engine: OpenCV YuNet + SFace)
 opencv-python-headless==4.10.0.84
@@ -12,13 +13,30 @@ onnxruntime>=1.18.0
 numpy==1.26.4
 scipy==1.14.1
 
-# Firebase
-firebase-admin==6.6.0
+# Datastore
 
 # Security / Encryption
 pycryptodome==3.21.0
 bcrypt==4.1.2
 PyJWT==2.10.1
+pyotp==2.9.0
+qrcode[pil]==8.0
+Pillow==11.1.0
+
+# Redis (rate limiting, pub/sub, caching)
+redis==5.2.1
+
+# Observability
+structlog==24.4.0
+prometheus-client==0.21.1
+opentelemetry-sdk==1.29.0
+opentelemetry-instrumentation-fastapi==0.50b0
+opentelemetry-exporter-otlp==1.29.0
+
+# Timezone database. Windows ships no IANA tz data, so zoneinfo cannot resolve
+# names like "America/Santo_Domingo" without this — schedules would silently
+# fall back to UTC and run at the wrong hour.
+tzdata==2024.2; platform_system == "Windows"
 
 # Data Validation
 pydantic==2.10.4
@@ -29,6 +47,7 @@ pyyaml==6.0.2
 # Testing
 pytest==8.3.4
 pytest-asyncio==0.25.0
+pytest-cov==6.0.0
 httpx==0.28.1
 
 # Utilities

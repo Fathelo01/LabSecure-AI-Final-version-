@@ -1,26 +1,56 @@
-version: '3.8'
-
 services:
+  redis:
+    image: redis:7-alpine
+    container_name: labsecure-redis
+    restart: unless-stopped
+    # Not published to the host — only the app container needs to reach it.
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
   labsecure:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: labsecure-ai
     restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
     ports:
       - "8000:8000"
     environment:
-      - LABSECURE_JWT_SECRET=${LABSECURE_JWT_SECRET:-labsecure_production_secret_change_me}
-      - LABSECURE_MASTER_KEY=${LABSECURE_MASTER_KEY}
-      - PICO_API_KEY=${PICO_API_KEY}
+      # Both secrets are required. `:?` aborts startup with the message below
+      # rather than silently booting with a dev default.
+      - LABSECURE_JWT_SECRET=${LABSECURE_JWT_SECRET:?set a strong random secret — generate with `openssl rand -hex 32`}
+      # NOTE: losing this key permanently destroys every enrolled biometric
+      # template. Back it up somewhere outside this host before going live.
+      - LABSECURE_MASTER_KEY=${LABSECURE_MASTER_KEY:?set a 64-char hex master key — generate with `openssl rand -hex 32` and BACK IT UP}
+      - PICO_DEVICE_KEYS=${PICO_DEVICE_KEYS:?set per-device door controller keys, e.g. door-lab-a:<key>}
+      - PICO_API_KEY=${PICO_API_KEY:-}
+      - LABSECURE_SITE_NAME=${LABSECURE_SITE_NAME:-Unnamed Site}
+      - LABSECURE_DEPLOYMENT_ID=${LABSECURE_DEPLOYMENT_ID:-unset}
+      - REDIS_URL=redis://redis:6379/0
+      - COOKIE_SECURE=${COOKIE_SECURE:-true}
+      - ENABLE_SIM_CLOCK=${ENABLE_SIM_CLOCK:-false}
+      - METRICS_TOKEN=${METRICS_TOKEN:-}
       - AXIS_CAM_URL=${AXIS_CAM_URL:-}
       - ADMIN_DEFAULT_USER=${ADMIN_DEFAULT_USER:-admin}
       - ADMIN_DEFAULT_PASS=${ADMIN_DEFAULT_PASS:?ADMIN_DEFAULT_PASS must be set — do not use defaults in production}
     volumes:
-      # Mount Firebase service account key (if using Firestore)
-      - ./firebase-service-account.json:/app/firebase-service-account.json:ro
       # Persist downloaded commercial models
       - ./backend/models:/app/backend/models
+      # The database and enrollment photographs live here — back this up.
+      - labsecure-data:/app/backend/db
+      # Persist the biometric master key across container recreation. Without
+      # this, a `docker compose down` followed by `up` regenerates the key and
+      # every stored face template becomes permanently undecryptable.
+      - labsecure-keys:/app/backend/core/keys
       # Optional: live configuration overrides
       - ./config.yaml:/app/config.yaml:ro
     healthcheck:
@@ -28,3 +58,15 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+    logging:
+      # Bound container log growth; without this a long-running deployment
+      # fills the host disk.
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  redis-data:
+  labsecure-keys:
+  labsecure-data:
