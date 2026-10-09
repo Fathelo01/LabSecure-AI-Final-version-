@@ -206,7 +206,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
                         width: 72, height: 72, borderRadius: '50%', marginBottom: 24,
                         background: 'rgba(239,68,68,0.15)', display: 'flex',
                         alignItems: 'center', justifyContent: 'center', fontSize: 32,
-                    }}>⚠️</div>
+                    }}>!</div>
                     <h2 style={{ margin: '0 0 8px', fontSize: 22 }}>Something went wrong</h2>
                     <p style={{ color: 'var(--text-secondary, #999)', maxWidth: 420, marginBottom: 28, lineHeight: 1.5 }}>
                         {this.state.error?.message || 'An unexpected error occurred in the UI.'}
@@ -342,12 +342,12 @@ function AppContent() {
                                     color: 'var(--text-main)', cursor: 'pointer',
                                 }}
                             >
-                                <option value="admin">🔑 Admin (mock)</option>
-                                <option value="teacher">👩‍🏫 Teacher (mock)</option>
+                                <option value="admin">Admin (mock)</option>
+                                <option value="teacher">Teacher (mock)</option>
                             </select>
                         )}
                         <span className={`badge top-bar-role-badge ${role === 'teacher' ? 'badge-warning' : 'badge-success'}`}>
-                            {role === 'teacher' ? '👩‍🏫 Teacher' : '🔑 Admin'}
+                            {role === 'teacher' ? 'Teacher' : 'Admin'}
                         </span>
                         <span className="badge badge-success top-bar-status-badge">
                             <span className="status-dot online" />

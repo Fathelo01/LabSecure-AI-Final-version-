@@ -24,11 +24,11 @@ interface AngleCapture {
 }
 
 const ANGLES: Omit<AngleCapture, 'captured' | 'photo'>[] = [
-    { label: 'Center', instruction: 'Look straight at the camera', emoji: '😐' },
-    { label: 'Left',   instruction: 'Slightly glance to your left', emoji: '👈' },
-    { label: 'Right',  instruction: 'Slightly glance to your right', emoji: '👉' },
-    { label: 'Up',     instruction: 'Raise your chin a little', emoji: '👆' },
-    { label: 'Down',   instruction: 'Lower your chin a little', emoji: '👇' },
+    { label: 'Center', instruction: 'Look straight at the camera', emoji: '•' },
+    { label: 'Left',   instruction: 'Slightly glance to your left', emoji: '←' },
+    { label: 'Right',  instruction: 'Slightly glance to your right', emoji: '→' },
+    { label: 'Up',     instruction: 'Raise your chin a little', emoji: '↑' },
+    { label: 'Down',   instruction: 'Lower your chin a little', emoji: '↓' },
 ];
 
 export default function FaceCapture({ onCapture, onCancel, multiAngle = true }: FaceCaptureProps) {

@@ -122,7 +122,7 @@ def get_redis():
             logger.info(f"✓ Redis connected: {REDIS_URL}")
         except Exception as e:
             logger.warning(
-                f"⚠️  Redis unavailable ({e}). Using an in-memory store instead.\n"
+                f"Redis unavailable ({e}). Using an in-memory store instead.\n"
                 "   This is fine for a single-process deployment. Two consequences:\n"
                 "     • login rate limiting and MFA enrolment are per-process, so they\n"
                 "       do not hold across multiple uvicorn workers or replicas;\n"

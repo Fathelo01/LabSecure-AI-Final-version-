@@ -1,6 +1,6 @@
 # Biometric Data Consent and Release — TEMPLATE
 
-> **⚠️ DRAFT — NOT LEGAL ADVICE. REQUIRES REVIEW BY A QUALIFIED PRIVACY LAWYER
+> **DRAFT — NOT LEGAL ADVICE. REQUIRES REVIEW BY A QUALIFIED PRIVACY LAWYER
 > BEFORE USE.**
 >
 > BIPA §15(b) requires a **written release, executed before collection**, that

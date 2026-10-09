@@ -62,7 +62,7 @@ export default function EmergencyPage() {
                     </div>
 
                     <h2 style={{ fontSize: 24, fontWeight: 800, marginBottom: 8 }}>
-                        {isLocked ? '🔴 EMERGENCY LOCKDOWN ACTIVE' : '🟢 Normal Operation'}
+                        {isLocked ? 'EMERGENCY LOCKDOWN ACTIVE' : 'Normal Operation'}
                     </h2>
                     <p style={{ color: 'var(--text-secondary)', maxWidth: 400, margin: '0 auto 24px' }}>
                         {isLocked
@@ -125,7 +125,7 @@ export default function EmergencyPage() {
                             <h2 className="modal-title" style={{
                                 color: confirmAction === 'activate' ? 'var(--color-danger)' : 'var(--color-success)',
                             }}>
-                                {confirmAction === 'activate' ? '⚠️ Confirm Lockdown' : '✅ Confirm Restoration'}
+                                {confirmAction === 'activate' ? 'Confirm Lockdown' : 'Confirm Restoration'}
                             </h2>
                         </div>
                         <div className="modal-body">

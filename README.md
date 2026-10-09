@@ -1,10 +1,10 @@
-# 🏢 LabSecure AI v2 — Enterprise Physical Access Control & Computer Vision Platform
+# LabSecure AI v2 — Enterprise Physical Access Control & Computer Vision Platform
 
 LabSecure AI is an enterprise-grade biometric access control, multi-camera surveillance, and physical door security system powered by **100% commercial-friendly computer vision algorithms (Apache 2.0)** and a fully local datastore.
 
 ---
 
-## ⚡ Key Capabilities
+## Key Capabilities
 
 * **Commercial-Friendly Vision Engine:** OpenCV YuNet (Ultra-fast face detection) + SFace (128-d cosine recognition) under Apache 2.0 with $O(1)$ vectorized BLAS database matching.
 * **Biometric Privacy Controls:** **AES-256-GCM** encryption for all biometric templates, per-record salts and nonces, ciphertext bound to its owning record (AAD) so a template cannot be replayed onto another identity, subject access export (GDPR Art. 15), erasure endpoints (Art. 17), and an enforced retention schedule. These are the technical measures BIPA and GDPR call for — they are not a compliance certification, and a deployment still needs its own consent forms, privacy notice, and DPA.
@@ -20,7 +20,7 @@ LabSecure AI is an enterprise-grade biometric access control, multi-camera surve
 
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
 ### 1. Native Launcher (Recommended for Development)
 
@@ -84,7 +84,7 @@ Access the unified application at `http://localhost:8000`.
 
 ---
 
-## 🧭 System Architecture & Route Map
+## System Architecture & Route Map
 
 ### Frontend Navigation Routes
 
@@ -106,7 +106,7 @@ Access the unified application at `http://localhost:8000`.
 
 ---
 
-## 🧪 Testing & Verification
+## Testing & Verification
 
 Run the automated 24-test unit suite:
 
@@ -120,7 +120,7 @@ cd frontend && npm run build
 
 ---
 
-## ⚠️ Security Scope
+## Security Scope
 
 Read before deploying this as a security control:
 
@@ -148,7 +148,7 @@ Read before deploying this as a security control:
 
 ---
 
-## 🛠 Operations
+## Operations
 
 Installation preconditions, backup/restore, key rotation, and monitoring are in
 **[docs/OPERATIONS.md](docs/OPERATIONS.md)**. Two items there are mandatory, not
@@ -165,7 +165,7 @@ python -m backend.cli rotate-key --new-key <64-hex> --dry-run
 An untested backup is not a backup — `--verify` restores the archive into a
 throwaway database and proves a real template decrypts under the current key.
 
-## ⚖️ Compliance documents
+## Compliance documents
 
 Drafts for your lawyer to review — **not legal advice, not ready to publish**:
 
@@ -175,7 +175,7 @@ Drafts for your lawyer to review — **not legal advice, not ready to publish**:
 Both mirror the retention windows the software actually enforces. If
 `config.yaml` changes, they must change with it.
 
-## 📄 License
+## License
 
 This project is licensed under the **Apache 2.0 License** — see [LICENSE](LICENSE).
 Commercial use, distribution, and modification are permitted without

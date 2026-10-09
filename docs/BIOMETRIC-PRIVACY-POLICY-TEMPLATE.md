@@ -1,6 +1,6 @@
 # Biometric Data Retention and Destruction Policy — TEMPLATE
 
-> **⚠️ DRAFT — NOT LEGAL ADVICE. REQUIRES REVIEW BY A QUALIFIED PRIVACY LAWYER
+> **DRAFT — NOT LEGAL ADVICE. REQUIRES REVIEW BY A QUALIFIED PRIVACY LAWYER
 > BEFORE PUBLICATION OR USE.**
 >
 > This is a starting document, not a finished policy. It was written to mirror

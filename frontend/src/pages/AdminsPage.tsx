@@ -129,7 +129,7 @@ export default function AdminsPage() {
                                 </td>
                                 <td>
                                     <span className={`badge ${admin.role === 'teacher' ? 'badge-warning' : 'badge-info'}`}>
-                                        {admin.role === 'teacher' ? '👩‍🏫 Teacher' : '🔑 Admin'}
+                                        {admin.role === 'teacher' ? 'Teacher' : 'Admin'}
                                     </span>
                                 </td>
                                 <td>

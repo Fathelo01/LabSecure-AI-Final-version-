@@ -52,7 +52,7 @@ async def lifespan(app: FastAPI):
     _master_key = os.environ.get("LABSECURE_MASTER_KEY", "")
     if not _master_key and not _cfg_debug:
         logger.warning(
-            "⚠️ LABSECURE_MASTER_KEY is not set. The encryption key will be auto-generated "
+            "LABSECURE_MASTER_KEY is not set. The encryption key will be auto-generated "
             "and saved to .master.key — THIS FILE MUST BE BACKED UP or all biometric data "
             "will be permanently unrecoverable if the container is recreated."
         )
@@ -93,13 +93,13 @@ async def lifespan(app: FastAPI):
                 import secrets as _secrets
                 default_pass = _secrets.token_urlsafe(16)
                 logger.warning(
-                    f"⚠️ ADMIN_DEFAULT_PASS not set. Creating initial admin '{default_user}' "
+                    f"ADMIN_DEFAULT_PASS not set. Creating initial admin '{default_user}' "
                     f"with auto-generated password: {default_pass}\n"
                     "  ↳ Save this password — it will not be shown again!"
                 )
             else:
                 logger.warning(
-                    f"⚠️ No admins found. Creating initial admin account ('{default_user}'). "
+                    f"No admins found. Creating initial admin account ('{default_user}'). "
                     "Change this password immediately via Admin Accounts page!"
                 )
             AdminRepository.create(AdminCreate(username=default_user, password=default_pass))

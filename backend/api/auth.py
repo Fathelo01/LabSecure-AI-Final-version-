@@ -46,7 +46,7 @@ REFRESH_COOKIE_NAME = "labsecure_refresh"
 
 if JWT_SECRET == "DEV_SECRET_KEY_CHANGE_ME_IN_PROD":
     logger.warning(
-        "⚠️ Using default insecure JWT_SECRET. Set LABSECURE_JWT_SECRET env var for production."
+        "Using default insecure JWT_SECRET. Set LABSECURE_JWT_SECRET env var for production."
     )
 
 # ── Rate Limiting (Redis-backed) ───────────────────────────────
@@ -205,7 +205,7 @@ COOKIE_SECURE_FORCED = (
 
 if COOKIE_SECURE_FORCED is False:
     logger.warning(
-        "⚠️ COOKIE_SECURE=false — refresh tokens may travel over plain HTTP. "
+        "COOKIE_SECURE=false — refresh tokens may travel over plain HTTP. "
         "Only acceptable on a trusted isolated network; use HTTPS in production."
     )
 

@@ -1,10 +1,10 @@
-# 🔌 LabSecure AI v2 — IoT Edge Hardware & Door Actuator
+# LabSecure AI v2 — IoT Edge Hardware & Door Actuator
 
 This directory contains the edge firmware and wiring documentation for the **Raspberry Pi Pico W** physical door lock actuator.
 
 ---
 
-## 🛠️ Hardware Requirements
+## Hardware Requirements
 
 1. **Raspberry Pi Pico W** (with MicroPython firmware installed).
 2. **SG90 or MG996R Servo Motor** (5V PWM controlled door lock latch).
@@ -13,7 +13,7 @@ This directory contains the edge firmware and wiring documentation for the **Ras
 
 ---
 
-## 📌 Wiring Diagram & Pinout
+## Wiring Diagram & Pinout
 
 ```
 +-------------------------------------------------------------+
@@ -27,13 +27,13 @@ This directory contains the edge firmware and wiring documentation for the **Ras
 
 | Servo Wire Color | Signal Type | Raspberry Pi Pico W Pin | Pin Physical Number |
 | :--- | :--- | :--- | :---: |
-| 🔴 **Red** | Power (5V) | `VBUS` (or external 5V) | **Pin 40** |
-| ⚫ **Brown / Black** | Ground | `GND` | **Pin 38** |
-| 🟡 **Orange / Yellow** | PWM Signal | `GP15` | **Pin 20** |
+| **Red** | Power (5V) | `VBUS` (or external 5V) | **Pin 40** |
+| **Brown / Black** | Ground | `GND` | **Pin 38** |
+| **Orange / Yellow** | PWM Signal | `GP15` | **Pin 20** |
 
 ---
 
-## ⚙️ Configuration & Deployment
+## Configuration & Deployment
 
 1. Open [`hardware/pico_servo_control.py`](file:///Users/fabricethenorlouis/.gemini/antigravity-ide/scratch/LABSECURE-LATEST/hardware/pico_servo_control.py) in **Thonny IDE** or your favorite MicroPython editor.
 2. Update the network and server settings:
@@ -47,7 +47,7 @@ This directory contains the edge firmware and wiring documentation for the **Ras
 
 ---
 
-## 🔒 Security & Emergency Lockdown
+## Security & Emergency Lockdown
 
 * **IoT API Key Protection**: Sends `X-Pico-Key` header on every state poll (`/api/doors/hardware/state`).
 * **Emergency Lockdown Override**: If an emergency lockdown is activated on the dashboard, the Pico W immediately re-asserts the physical lock position regardless of scheduled access.
